@@ -27,7 +27,7 @@ import { UsersModule } from '../users/users.module';
     JwtModule.register({
       secret: process.env.JWT_SECRET || 'dev-secret-cambiar-en-prod',
       signOptions: {
-        expiresIn: process.env.JWT_EXPIRATION || '15m',
+        expiresIn: 900, // 15 minutos en segundos
       },
     }),
   ],

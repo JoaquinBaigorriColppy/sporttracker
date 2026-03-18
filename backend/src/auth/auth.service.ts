@@ -44,7 +44,7 @@ export class AuthService {
       accessToken: this.jwtService.sign(payload),
       refreshToken: this.jwtService.sign(payload, {
         secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
-        expiresIn: process.env.JWT_REFRESH_EXPIRATION || '7d',
+        expiresIn: 604800, // 7 dias en segundos
       }),
       user: {
         id: user.id,
