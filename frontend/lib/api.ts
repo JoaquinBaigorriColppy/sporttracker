@@ -125,6 +125,39 @@ class ApiClient {
     });
   }
 
+  /**
+   * Sube un archivo Excel al backend para parseo.
+   * Retorna un preview de las carreras detectadas.
+   * Usa FormData (no JSON) porque es un file upload.
+   */
+  async uploadExcel(file: File): Promise<ExcelPreview> {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const res = await fetch('/api/import/excel', {
+      method: 'POST',
+      body: formData,
+      // NO agregar Content-Type: el browser lo agrega con boundary
+    });
+
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ message: 'Error al procesar el archivo' }));
+      throw new Error(error.message);
+    }
+
+    return res.json();
+  }
+
+  /**
+   * Confirma la importacion de carreras parseadas del Excel.
+   */
+  async confirmExcelImport(races: CreateHistoryRace[]) {
+    return this.request<{ imported: number; races: RaceHistoryItem[] }>(
+      '/import/excel/confirm',
+      { method: 'POST', body: JSON.stringify({ races }) },
+    );
+  }
+
   async deleteHistoryRace(id: string) {
     return this.request<void>(`/races/history/${id}`, { method: 'DELETE' });
   }
@@ -339,6 +372,27 @@ export interface TeamDetail extends TeamItem {
       resultPosition?: number;
     }[];
   }[];
+}
+
+export interface ExcelPreview {
+  fileName: string;
+  totalRows: number;
+  preview: ParsedExcelRace[];
+  allData: ParsedExcelRace[];
+}
+
+export interface ParsedExcelRace {
+  raceName: string;
+  raceDate: string;
+  sport: string;
+  raceType: string;
+  distance: number;
+  distanceUnit: string;
+  timeSeconds: number;
+  positionGeneral?: number;
+  positionCategory?: number;
+  totalParticipants?: number;
+  notes?: string;
 }
 
 export interface NewsArticle {

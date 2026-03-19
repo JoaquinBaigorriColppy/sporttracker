@@ -15,7 +15,7 @@ import {
   Trash2,
   Loader2,
 } from "lucide-react";
-import { api, RaceHistoryItem, CreateHistoryRace } from "../../../../lib/api";
+import { api, RaceHistoryItem, CreateHistoryRace, ParsedExcelRace } from "../../../../lib/api";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -179,8 +179,10 @@ export default function HistorialPage() {
   const [form, setForm] = useState(emptyForm);
 
   /* ---------- Import state ---------- */
-  const [importPreview, setImportPreview] = useState<SimulatedImportRow[] | null>(null);
+  const [importPreview, setImportPreview] = useState<ParsedExcelRace[] | null>(null);
+  const [importFileName, setImportFileName] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   /* ---------- Derived ---------- */
   const currentYear = new Date().getFullYear();
@@ -244,18 +246,29 @@ export default function HistorialPage() {
     }
   }
 
+  async function handleFileUpload(file: File) {
+    setUploadingFile(true);
+    setError(null);
+    try {
+      const result = await api.uploadExcel(file);
+      setImportPreview(result.allData);
+      setImportFileName(result.fileName);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al procesar el archivo");
+    }
+    setUploadingFile(false);
+  }
+
   function handleFileDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragOver(false);
-    // Simulated: show preview regardless of actual file
-    setImportPreview(SIMULATED_IMPORT);
+    const file = e.dataTransfer.files?.[0];
+    if (file) handleFileUpload(file);
   }
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    if (e.target.files && e.target.files.length > 0) {
-      // Simulated: show preview regardless of actual file
-      setImportPreview(SIMULATED_IMPORT);
-    }
+    const file = e.target.files?.[0];
+    if (file) handleFileUpload(file);
   }
 
   async function confirmImport() {
@@ -263,9 +276,9 @@ export default function HistorialPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const batch: CreateHistoryRace[] = importPreview.map(simulatedRowToCreateHistoryRace);
-      await api.importHistoryBatch(batch);
+      await api.confirmExcelImport(importPreview as CreateHistoryRace[]);
       setImportPreview(null);
+      setImportFileName("");
       setShowImportModal(false);
       await fetchHistory();
     } catch (err) {
@@ -710,7 +723,15 @@ export default function HistorialPage() {
             </div>
 
             {/* Drop zone */}
-            {!importPreview && (
+            {/* Upload progress */}
+            {uploadingFile && (
+              <div className="flex flex-col items-center justify-center py-10">
+                <Loader2 className="mb-3 h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm text-muted-foreground">Procesando archivo...</p>
+              </div>
+            )}
+
+            {!importPreview && !uploadingFile && (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -739,7 +760,8 @@ export default function HistorialPage() {
             {importPreview && (
               <div className="space-y-4">
                 <p className="text-sm font-medium">
-                  Vista previa — {importPreview.length} carrera{importPreview.length !== 1 && "s"} encontrada{importPreview.length !== 1 && "s"}
+                  {importFileName && <span className="text-muted-foreground">{importFileName} — </span>}
+                  {importPreview.length} carrera{importPreview.length !== 1 && "s"} encontrada{importPreview.length !== 1 && "s"}
                 </p>
                 <div className="overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-left text-sm">
@@ -755,12 +777,12 @@ export default function HistorialPage() {
                     <tbody>
                       {importPreview.map((r, i) => (
                         <tr key={i} className="border-b border-border last:border-b-0">
-                          <td className="px-3 py-2 font-medium">{r.nombre}</td>
-                          <td className="px-3 py-2 text-muted-foreground">{r.fecha}</td>
-                          <td className="px-3 py-2">{r.deporte}</td>
-                          <td className="px-3 py-2">{r.distancia} {r.unidad}</td>
+                          <td className="px-3 py-2 font-medium">{r.raceName}</td>
+                          <td className="px-3 py-2 text-muted-foreground">{r.raceDate}</td>
+                          <td className="px-3 py-2">{r.sport}</td>
+                          <td className="px-3 py-2">{r.distance} {r.distanceUnit}</td>
                           <td className="px-3 py-2">
-                            {formatTimeHms(r.tiempoHoras, r.tiempoMinutos, r.tiempoSegundos)}
+                            {formatTime(r.timeSeconds)}
                           </td>
                         </tr>
                       ))}

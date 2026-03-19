@@ -11,6 +11,7 @@ import { TeamsModule } from './teams/teams.module';
 import { StatsModule } from './stats/stats.module';
 import { NewsModule } from './news/news.module';
 import { ScraperModule } from './scraper/scraper.module';
+import { ImportModule } from './import/import.module';
 
 /**
  * AppModule - Modulo raiz de la aplicacion
@@ -59,6 +60,7 @@ import { ScraperModule } from './scraper/scraper.module';
     StatsModule,
     NewsModule,
     ScraperModule,
+    ImportModule,
   ],
   providers: [
     // Aplicar rate limiting a TODAS las rutas
