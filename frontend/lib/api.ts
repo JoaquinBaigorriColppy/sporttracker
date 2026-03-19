@@ -197,6 +197,25 @@ class ApiClient {
       body: JSON.stringify(data),
     });
   }
+
+  // --- News ---
+  async getNews(options?: { sport?: string; limit?: number; offset?: number }) {
+    const params = new URLSearchParams();
+    if (options?.sport) params.set('sport', options.sport);
+    if (options?.limit) params.set('limit', String(options.limit));
+    if (options?.offset) params.set('offset', String(options.offset));
+    const qs = params.toString();
+    return this.request<{ articles: NewsArticle[]; total: number }>(`/news${qs ? `?${qs}` : ''}`);
+  }
+
+  async refreshNews() {
+    return this.request<{ newArticles: number }>('/news/refresh', { method: 'POST' });
+  }
+
+  // --- Scraper ---
+  async runScraper() {
+    return this.request<{ clubDeCorredores: number; sportFacilities: number }>('/scraper/run', { method: 'POST' });
+  }
 }
 
 // --- Types ---
@@ -320,6 +339,17 @@ export interface TeamDetail extends TeamItem {
       resultPosition?: number;
     }[];
   }[];
+}
+
+export interface NewsArticle {
+  id: string;
+  title: string;
+  summary?: string;
+  url: string;
+  imageUrl?: string;
+  source: string;
+  sport: string;
+  publishedAt: string;
 }
 
 export const api = new ApiClient();

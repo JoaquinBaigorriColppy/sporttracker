@@ -9,6 +9,8 @@ import { UsersModule } from './users/users.module';
 import { RacesModule } from './races/races.module';
 import { TeamsModule } from './teams/teams.module';
 import { StatsModule } from './stats/stats.module';
+import { NewsModule } from './news/news.module';
+import { ScraperModule } from './scraper/scraper.module';
 
 /**
  * AppModule - Modulo raiz de la aplicacion
@@ -55,6 +57,8 @@ import { StatsModule } from './stats/stats.module';
     RacesModule,
     TeamsModule,
     StatsModule,
+    NewsModule,
+    ScraperModule,
   ],
   providers: [
     // Aplicar rate limiting a TODAS las rutas

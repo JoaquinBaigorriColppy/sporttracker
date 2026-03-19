@@ -7,7 +7,8 @@ import {
   Timer,
   TrendingUp,
 } from "lucide-react";
-import { api, StatsSummary, PersonalRecord, RaceCalendarItem } from "../../../lib/api";
+import { ExternalLink, Newspaper, RefreshCw } from "lucide-react";
+import { api, StatsSummary, PersonalRecord, RaceCalendarItem, NewsArticle } from "../../../lib/api";
 
 /**
  * Dashboard - Pagina principal
@@ -21,19 +22,23 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<StatsSummary | null>(null);
   const [records, setRecords] = useState<PersonalRecord[]>([]);
   const [upcomingRaces, setUpcomingRaces] = useState<RaceCalendarItem[]>([]);
+  const [news, setNews] = useState<NewsArticle[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function fetchData() {
       try {
-        const [summaryData, recordsData, calendarData] = await Promise.all([
+        const [summaryData, recordsData, calendarData, newsData] = await Promise.all([
           api.getStatsSummary().catch(() => null),
           api.getRecords().catch(() => []),
           api.getCalendar({ dateFrom: new Date().toISOString().split("T")[0] }).catch(() => []),
+          api.getNews({ limit: 5 }).catch(() => ({ articles: [], total: 0 })),
         ]);
 
         if (summaryData) setSummary(summaryData);
         setRecords(recordsData);
+        if (newsData) setNews(newsData.articles);
 
         // Sort by date ascending and take the next 3
         const sorted = (calendarData || [])
@@ -173,16 +178,74 @@ export default function DashboardPage() {
 
         {/* Noticias */}
         <div className="rounded-xl border border-border bg-card p-6">
-          <h2 className="mb-4 text-lg font-semibold">Noticias de running</h2>
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <TrendingUp className="mb-3 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">
-              Las noticias se cargaran desde el backend.
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Conecta el backend para ver las ultimas noticias.
-            </p>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Noticias de running</h2>
+            <button
+              onClick={async () => {
+                setNewsLoading(true);
+                try {
+                  await api.refreshNews();
+                  const data = await api.getNews({ limit: 5 });
+                  setNews(data.articles);
+                } catch { /* ignore */ }
+                setNewsLoading(false);
+              }}
+              disabled={newsLoading}
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
+              title="Actualizar noticias"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${newsLoading ? "animate-spin" : ""}`} />
+              {newsLoading ? "Cargando..." : "Actualizar"}
+            </button>
           </div>
+          {news.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <Newspaper className="mb-3 h-10 w-10 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">
+                No hay noticias todavia.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Hace click en &quot;Actualizar&quot; para obtener las ultimas noticias.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {news.map((article) => (
+                <a
+                  key={article.id}
+                  href={article.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-muted/50"
+                >
+                  {article.imageUrl && (
+                    <img
+                      src={article.imageUrl}
+                      alt=""
+                      className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-tight line-clamp-2">
+                      {article.title}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>{article.source}</span>
+                      <span>·</span>
+                      <span>
+                        {new Date(article.publishedAt).toLocaleDateString("es-AR", {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                      <ExternalLink className="ml-auto h-3 w-3" />
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
