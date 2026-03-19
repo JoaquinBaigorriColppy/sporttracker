@@ -6,6 +6,9 @@ import { APP_GUARD } from '@nestjs/core';
 import { getDatabaseConfig } from './config/database.config';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { RacesModule } from './races/races.module';
+import { TeamsModule } from './teams/teams.module';
+import { StatsModule } from './stats/stats.module';
 
 /**
  * AppModule - Modulo raiz de la aplicacion
@@ -49,6 +52,9 @@ import { UsersModule } from './users/users.module';
     // Modulos de la app
     AuthModule,
     UsersModule,
+    RacesModule,
+    TeamsModule,
+    StatsModule,
   ],
   providers: [
     // Aplicar rate limiting a TODAS las rutas

@@ -1,0 +1,50 @@
+# ===========================================
+# SportTracker - Docker Compose
+# ===========================================
+# Este archivo levanta SOLO los servicios de SportTracker
+# en una red aislada (sporttracker-network).
+#
+# No interfiere con otros docker-compose (como Colppy)
+# porque:
+# 1. Usa su propia red (no la default bridge)
+# 2. Usa un puerto diferente (5433 en vez de 5432)
+# 3. Los nombres de contenedores tienen prefijo "sporttracker-"
+#
+# Comandos:
+#   docker compose up -d       # Levantar todo
+#   docker compose down        # Parar todo
+#   docker compose down -v     # Parar y borrar datos (resetear DB)
+#   docker compose logs -f db  # Ver logs de la DB
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sporttracker-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sporttracker
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"  # Puerto 5433 externo para no chocar con Colppy (5432)
+    volumes:
+      - sporttracker-pgdata:/var/lib/postgresql/data
+    networks:
+      - sporttracker-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+# Red aislada - solo la usan los servicios de SportTracker
+networks:
+  sporttracker-network:
+    name: sporttracker-network
+    driver: bridge
+
+# Volumen persistente - los datos sobreviven a docker compose down
+# Para borrar los datos: docker compose down -v
+volumes:
+  sporttracker-pgdata:
+    name: sporttracker-pgdata

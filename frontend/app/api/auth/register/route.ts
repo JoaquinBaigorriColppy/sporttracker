@@ -11,7 +11,9 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    // Leer el body como texto primero para evitar errores de parsing
+    const rawBody = await request.text();
+    const body = JSON.parse(rawBody);
 
     const backendRes = await fetch(`${BACKEND_URL}/api/auth/register`, {
       method: 'POST',
@@ -29,7 +31,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(data, { status: 201 });
-  } catch {
+  } catch (error) {
+    console.error('Register proxy error:', error);
     return NextResponse.json(
       { message: 'Error de conexion con el servidor' },
       { status: 500 },

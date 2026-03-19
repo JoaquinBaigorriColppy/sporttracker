@@ -30,7 +30,8 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const rawBody = await request.text();
+    const body = JSON.parse(rawBody);
 
     const backendRes = await fetch(`${BACKEND_URL}/api/auth/login`, {
       method: 'POST',
@@ -71,7 +72,8 @@ export async function POST(request: NextRequest) {
     });
 
     return response;
-  } catch {
+  } catch (error) {
+    console.error('Login proxy error:', error);
     return NextResponse.json(
       { message: 'Error de conexion con el servidor' },
       { status: 500 },

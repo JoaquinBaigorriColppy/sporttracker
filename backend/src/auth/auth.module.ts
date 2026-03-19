@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -9,26 +10,24 @@ import { UsersModule } from '../users/users.module';
 /**
  * AuthModule - Modulo de autenticacion
  *
- * Importa:
- * - UsersModule: para acceder a UsersService (buscar/crear usuarios)
- * - PassportModule: framework de estrategias de auth (JWT, Local, etc.)
- * - JwtModule: para firmar y verificar tokens JWT
- *
- * JwtModule.register():
- * - secret: clave para firmar tokens. DEBE ser larga y aleatoria en produccion.
- * - signOptions.expiresIn: "15m" -> el token expira en 15 minutos.
- *   Esto limita la ventana de ataque si un token es robado.
- *   El refresh token (7d) se usa para obtener nuevos access tokens sin re-login.
+ * IMPORTANTE: Usamos JwtModule.registerAsync() en vez de .register()
+ * Esto garantiza que ConfigModule haya cargado las variables de entorno
+ * ANTES de que JwtModule se configure. Con .register() los process.env
+ * podrian estar vacios si ConfigModule no termino de cargar.
  */
 @Module({
   imports: [
     UsersModule,
     PassportModule,
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'dev-secret-cambiar-en-prod',
-      signOptions: {
-        expiresIn: 900, // 15 minutos en segundos
-      },
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('JWT_SECRET', 'dev-secret-cambiar-en-prod'),
+        signOptions: {
+          expiresIn: 900, // 15 minutos en segundos
+        },
+      }),
     }),
   ],
   providers: [AuthService, JwtStrategy],
