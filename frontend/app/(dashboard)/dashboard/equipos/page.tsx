@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Users,
   Plus,
@@ -19,38 +19,55 @@ import {
   Globe,
   Lock,
   UserPlus,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
+import { api, RaceCalendarItem } from "../../../../lib/api";
 
 /* ------------------------------------------------------------------ */
-/*  Types                                                              */
+/*  Types (matching backend responses)                                 */
 /* ------------------------------------------------------------------ */
+
+interface TeamListItem {
+  id: string;
+  name: string;
+  description: string;
+  isPublic: boolean;
+  inviteCode: string;
+  createdAt: string;
+  memberCount: number;
+  myRole: string;
+}
 
 interface TeamMember {
   id: string;
   name: string;
-  role: "Admin" | "Miembro";
-  joinedDate: string;
+  email?: string;
+  role: string;
+  joinedAt: string;
 }
 
-interface RaceSignup {
-  memberId: string;
-  memberName: string;
-  distance: string;
-  status: "Confirmado" | "Pendiente" | "Completado";
-  resultTime?: string;
-  resultPosition?: number;
+interface TeamRaceSignup {
+  userId: string;
+  userName: string;
+  selectedDistance: number | null;
+  status: string;
+  resultTimeSeconds: number | null;
+  resultPosition: number | null;
 }
 
 interface TeamRace {
-  id: string;
-  name: string;
-  date: string;
-  location: string;
-  distances: string[];
-  signups: RaceSignup[];
+  race: {
+    id: string;
+    name: string;
+    eventDate: string;
+    location: string;
+    distances: { distance: number; unit: string; label: string }[];
+  };
+  signups: TeamRaceSignup[];
 }
 
-interface Team {
+interface TeamDetail {
   id: string;
   name: string;
   description: string;
@@ -61,179 +78,194 @@ interface Team {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Sample data                                                        */
-/* ------------------------------------------------------------------ */
-
-const INITIAL_TEAMS: Team[] = [
-  {
-    id: "team-1",
-    name: "Running Club Buenos Aires",
-    description:
-      "Grupo de corredores apasionados que entrenamos juntos en Buenos Aires. Nos preparamos para maratones, medias maratones y carreras de calle.",
-    isPublic: true,
-    inviteCode: "RCBA-2026",
-    members: [
-      { id: "m1", name: "Paco Baigorri", role: "Admin", joinedDate: "2025-06-15" },
-      { id: "m2", name: "Lucia Fernandez", role: "Miembro", joinedDate: "2025-08-20" },
-      { id: "m3", name: "Martin Gonzalez", role: "Miembro", joinedDate: "2025-09-10" },
-    ],
-    races: [
-      {
-        id: "r1",
-        name: "Media Maraton de Buenos Aires",
-        date: "2026-04-19",
-        location: "Buenos Aires, CABA",
-        distances: ["10K", "21K"],
-        signups: [
-          { memberId: "m1", memberName: "Paco Baigorri", distance: "21K", status: "Confirmado" },
-          { memberId: "m2", memberName: "Lucia Fernandez", distance: "21K", status: "Confirmado" },
-          { memberId: "m3", memberName: "Martin Gonzalez", distance: "10K", status: "Pendiente" },
-        ],
-      },
-      {
-        id: "r2",
-        name: "Maraton de Rosario",
-        date: "2026-05-10",
-        location: "Rosario, Santa Fe",
-        distances: ["10K", "21K", "42K"],
-        signups: [
-          { memberId: "m1", memberName: "Paco Baigorri", distance: "42K", status: "Confirmado" },
-          { memberId: "m2", memberName: "Lucia Fernandez", distance: "21K", status: "Pendiente" },
-        ],
-      },
-    ],
-  },
-];
-
-const AVAILABLE_RACES = [
-  { id: "r3", name: "Corrida de San Isidro", date: "2026-06-07", location: "San Isidro, Buenos Aires", distances: ["5K", "10K"] },
-  { id: "r4", name: "Trail de Tandil", date: "2026-07-12", location: "Tandil, Buenos Aires", distances: ["15K", "30K", "50K"] },
-];
-
-/* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
 export default function EquiposPage() {
-  const [teams, setTeams] = useState<Team[]>(INITIAL_TEAMS);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showJoinInput, setShowJoinInput] = useState(false);
-  const [joinCode, setJoinCode] = useState("");
-  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [teams, setTeams] = useState<TeamListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // Create form state
+  // Expanded team detail
+  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
+  const [teamDetail, setTeamDetail] = useState<TeamDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Create modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newIsPublic, setNewIsPublic] = useState(true);
+  const [creating, setCreating] = useState(false);
 
-  // Add race state
+  // Join
+  const [showJoinInput, setShowJoinInput] = useState(false);
+  const [joinCode, setJoinCode] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  // Copy invite code feedback
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Add race to team
   const [addingRaceTeamId, setAddingRaceTeamId] = useState<string | null>(null);
+  const [calendarRaces, setCalendarRaces] = useState<RaceCalendarItem[]>([]);
 
-  // Result modal state
+  // Result modal
   const [resultModal, setResultModal] = useState<{
     teamId: string;
     raceId: string;
-    signup: RaceSignup;
+    signup: TeamRaceSignup;
   } | null>(null);
   const [resultTime, setResultTime] = useState("");
   const [resultPosition, setResultPosition] = useState("");
+  const [savingResult, setSavingResult] = useState(false);
 
-  /* ---- handlers ---- */
-
-  function handleCreateTeam() {
-    if (!newName.trim()) return;
-    const team: Team = {
-      id: `team-${Date.now()}`,
-      name: newName.trim(),
-      description: newDescription.trim(),
-      isPublic: newIsPublic,
-      inviteCode: newName.trim().replace(/\s+/g, "").slice(0, 4).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase(),
-      members: [{ id: "m1", name: "Paco Baigorri", role: "Admin", joinedDate: new Date().toISOString().slice(0, 10) }],
-      races: [],
-    };
-    setTeams((prev) => [...prev, team]);
-    setNewName("");
-    setNewDescription("");
-    setNewIsPublic(true);
-    setShowCreateModal(false);
-  }
-
-  function handleJoinTeam() {
-    const code = joinCode.trim().toUpperCase();
-    if (!code) return;
-    const found = teams.find((t) => t.inviteCode === code);
-    if (found) {
-      const alreadyMember = found.members.some((m) => m.id === "m1");
-      if (!alreadyMember) {
-        setTeams((prev) =>
-          prev.map((t) =>
-            t.id === found.id
-              ? {
-                  ...t,
-                  members: [
-                    ...t.members,
-                    { id: "m1", name: "Paco Baigorri", role: "Miembro", joinedDate: new Date().toISOString().slice(0, 10) },
-                  ],
-                }
-              : t
-          )
-        );
-      }
+  /* ---- Fetch teams ---- */
+  const fetchTeams = useCallback(async () => {
+    try {
+      const data = await api.getTeams();
+      setTeams(data as unknown as TeamListItem[]);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al cargar equipos");
+    } finally {
+      setLoading(false);
     }
-    setJoinCode("");
-    setShowJoinInput(false);
+  }, []);
+
+  useEffect(() => {
+    fetchTeams();
+  }, [fetchTeams]);
+
+  /* ---- Expand team -> fetch detail ---- */
+  async function handleExpand(teamId: string) {
+    if (expandedTeamId === teamId) {
+      setExpandedTeamId(null);
+      setTeamDetail(null);
+      return;
+    }
+
+    setExpandedTeamId(teamId);
+    setDetailLoading(true);
+    try {
+      const detail = await api.getTeamDetail(teamId);
+      setTeamDetail(detail as unknown as TeamDetail);
+    } catch {
+      setTeamDetail(null);
+    }
+    setDetailLoading(false);
   }
 
+  /* ---- Create team ---- */
+  async function handleCreateTeam() {
+    if (!newName.trim()) return;
+    setCreating(true);
+    try {
+      await api.createTeam({
+        name: newName.trim(),
+        description: newDescription.trim() || undefined,
+        isPublic: newIsPublic,
+      });
+      setNewName("");
+      setNewDescription("");
+      setNewIsPublic(true);
+      setShowCreateModal(false);
+      await fetchTeams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al crear equipo");
+    }
+    setCreating(false);
+  }
+
+  /* ---- Join team ---- */
+  async function handleJoinTeam() {
+    const code = joinCode.trim();
+    if (!code) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      await api.joinTeam(code);
+      setJoinCode("");
+      setShowJoinInput(false);
+      await fetchTeams();
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : "Codigo invalido");
+    }
+    setJoining(false);
+  }
+
+  /* ---- Copy invite code ---- */
   function handleCopyCode(code: string) {
     navigator.clipboard.writeText(code).catch(() => {});
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
-  function handleAddRace(teamId: string, raceTemplate: (typeof AVAILABLE_RACES)[number]) {
-    const newRace: TeamRace = {
-      id: raceTemplate.id + "-" + Date.now(),
-      name: raceTemplate.name,
-      date: raceTemplate.date,
-      location: raceTemplate.location,
-      distances: raceTemplate.distances,
-      signups: [],
-    };
-    setTeams((prev) => prev.map((t) => (t.id === teamId ? { ...t, races: [...t.races, newRace] } : t)));
-    setAddingRaceTeamId(null);
+  /* ---- Add race from calendar to team ---- */
+  async function handleShowAddRace(teamId: string) {
+    if (addingRaceTeamId === teamId) {
+      setAddingRaceTeamId(null);
+      return;
+    }
+    setAddingRaceTeamId(teamId);
+    // Fetch calendar races
+    try {
+      const races = await api.getCalendar({
+        dateFrom: new Date().toISOString().split("T")[0],
+      });
+      setCalendarRaces(races);
+    } catch {
+      setCalendarRaces([]);
+    }
   }
 
-  function handleSaveResult() {
+  async function handleSignupForRace(teamId: string, raceId: string, distance?: number) {
+    try {
+      await api.signupForRace(teamId, raceId, { selectedDistance: distance });
+      // Refresh detail
+      const detail = await api.getTeamDetail(teamId);
+      setTeamDetail(detail as unknown as TeamDetail);
+    } catch {
+      // ignore
+    }
+  }
+
+  /* ---- Save result ---- */
+  async function handleSaveResult() {
     if (!resultModal) return;
-    setTeams((prev) =>
-      prev.map((t) => {
-        if (t.id !== resultModal.teamId) return t;
-        return {
-          ...t,
-          races: t.races.map((r) => {
-            if (r.id !== resultModal.raceId) return r;
-            return {
-              ...r,
-              signups: r.signups.map((s) => {
-                if (s.memberId !== resultModal.signup.memberId) return s;
-                return {
-                  ...s,
-                  status: "Completado" as const,
-                  resultTime: resultTime || undefined,
-                  resultPosition: resultPosition ? parseInt(resultPosition) : undefined,
-                };
-              }),
-            };
-          }),
-        };
-      })
-    );
-    setResultModal(null);
-    setResultTime("");
-    setResultPosition("");
+    setSavingResult(true);
+    try {
+      // Parse time string "H:MM:SS" to seconds
+      let timeSeconds: number | undefined;
+      if (resultTime) {
+        const parts = resultTime.split(":").map(Number);
+        if (parts.length === 3) {
+          timeSeconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        } else if (parts.length === 2) {
+          timeSeconds = parts[0] * 60 + parts[1];
+        }
+      }
+
+      await api.updateRaceResult(resultModal.teamId, resultModal.raceId, {
+        status: "completed",
+        resultTimeSeconds: timeSeconds,
+        resultPosition: resultPosition ? parseInt(resultPosition) : undefined,
+      });
+
+      // Refresh detail
+      const detail = await api.getTeamDetail(resultModal.teamId);
+      setTeamDetail(detail as unknown as TeamDetail);
+      setResultModal(null);
+      setResultTime("");
+      setResultPosition("");
+    } catch {
+      // ignore
+    }
+    setSavingResult(false);
   }
 
+  /* ---- Helpers ---- */
   function formatDate(d: string) {
     return new Date(d + "T12:00:00").toLocaleDateString("es-AR", {
       day: "numeric",
@@ -242,11 +274,38 @@ export default function EquiposPage() {
     });
   }
 
-  const statusColor: Record<string, string> = {
-    Confirmado: "bg-success/10 text-success",
-    Pendiente: "bg-warning/10 text-warning",
-    Completado: "bg-primary/10 text-primary",
+  function formatTimeSeconds(seconds: number): string {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  const statusLabel: Record<string, string> = {
+    signed_up: "Anotado",
+    confirmed: "Confirmado",
+    completed: "Completado",
+    dns: "DNS",
+    dnf: "DNF",
   };
+
+  const statusColor: Record<string, string> = {
+    signed_up: "bg-warning/10 text-warning",
+    confirmed: "bg-success/10 text-success",
+    completed: "bg-primary/10 text-primary",
+    dns: "bg-muted text-muted-foreground",
+    dnf: "bg-danger/10 text-danger",
+  };
+
+  /* ---- Loading state ---- */
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   /* ------------------------------------------------------------------ */
   /*  Render                                                             */
@@ -282,27 +341,42 @@ export default function EquiposPage() {
         </div>
       </div>
 
-      {/* Join team input */}
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      )}
+
+      {/* Join input */}
       {showJoinInput && (
-        <div className="flex gap-2 rounded-xl border border-border bg-card p-4">
-          <input
-            type="text"
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value)}
-            placeholder="Codigo de invitacion"
-            maxLength={20}
-            onKeyDown={(e) => e.key === "Enter" && handleJoinTeam()}
-            className="flex-1 rounded-lg border border-border bg-background px-4 py-2.5 text-sm
-                       placeholder:text-muted-foreground
-                       focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-          />
-          <button
-            onClick={handleJoinTeam}
-            className="rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white
-                       hover:bg-primary-dark"
-          >
-            Unirme
-          </button>
+        <div className="space-y-2">
+          <div className="flex gap-2 rounded-xl border border-border bg-card p-4">
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => { setJoinCode(e.target.value); setJoinError(null); }}
+              placeholder="Codigo de invitacion"
+              maxLength={20}
+              onKeyDown={(e) => e.key === "Enter" && handleJoinTeam()}
+              className="flex-1 rounded-lg border border-border bg-background px-4 py-2.5 text-sm
+                         placeholder:text-muted-foreground
+                         focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+            <button
+              onClick={handleJoinTeam}
+              disabled={joining}
+              className="flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold
+                         text-white hover:bg-primary-dark disabled:opacity-50"
+            >
+              {joining && <Loader2 className="h-4 w-4 animate-spin" />}
+              Unirme
+            </button>
+          </div>
+          {joinError && (
+            <p className="text-sm text-danger">{joinError}</p>
+          )}
         </div>
       )}
 
@@ -313,7 +387,7 @@ export default function EquiposPage() {
             <Users className="mb-3 h-12 w-12 text-muted-foreground/40" />
             <p className="text-muted-foreground">No perteneces a ningun equipo.</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Crea uno para coordinar carreras con tus companeros de entrenamiento.
+              Crea uno para coordinar carreras con tus companeros.
             </p>
           </div>
         </div>
@@ -321,13 +395,12 @@ export default function EquiposPage() {
         <div className="space-y-4">
           {teams.map((team) => {
             const isExpanded = expandedTeamId === team.id;
-            const myMembership = team.members.find((m) => m.id === "m1");
 
             return (
               <div key={team.id} className="rounded-xl border border-border bg-card overflow-hidden">
                 {/* Card header */}
                 <button
-                  onClick={() => setExpandedTeamId(isExpanded ? null : team.id)}
+                  onClick={() => handleExpand(team.id)}
                   className="flex w-full items-center justify-between p-5 text-left hover:bg-muted/50"
                 >
                   <div className="flex items-center gap-4">
@@ -352,31 +425,23 @@ export default function EquiposPage() {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    {/* Member count */}
                     <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                       <User className="h-3.5 w-3.5" />
-                      {team.members.length}
+                      {team.memberCount}
                     </span>
 
-                    {/* Role badge */}
-                    {myMembership && (
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          myMembership.role === "Admin"
-                            ? "bg-accent/10 text-accent"
-                            : "bg-primary/10 text-primary"
-                        }`}
-                      >
-                        {myMembership.role}
-                      </span>
-                    )}
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        team.myRole === "admin"
+                          ? "bg-accent/10 text-accent"
+                          : "bg-primary/10 text-primary"
+                      }`}
+                    >
+                      {team.myRole === "admin" ? "Admin" : "Miembro"}
+                    </span>
 
-                    {/* Invite code */}
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCopyCode(team.inviteCode);
-                      }}
+                      onClick={(e) => { e.stopPropagation(); handleCopyCode(team.inviteCode); }}
                       className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-mono
                                  text-muted-foreground hover:bg-muted"
                       title="Copiar codigo de invitacion"
@@ -400,243 +465,220 @@ export default function EquiposPage() {
                 {/* Expanded detail */}
                 {isExpanded && (
                   <div className="border-t border-border">
-                    {/* Members section */}
-                    <div className="p-5">
-                      <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                        Miembros ({team.members.length})
-                      </h4>
-                      <div className="space-y-2">
-                        {team.members.map((member) => (
-                          <div
-                            key={member.id}
-                            className="flex items-center justify-between rounded-lg border border-border bg-background px-4 py-2.5"
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-sm font-medium">
-                                {member.name
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")
-                                  .slice(0, 2)}
-                              </div>
-                              <span className="text-sm font-medium">{member.name}</span>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs text-muted-foreground">
-                                Desde {formatDate(member.joinedDate)}
-                              </span>
-                              <span
-                                className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                                  member.role === "Admin"
-                                    ? "bg-accent/10 text-accent"
-                                    : "bg-muted text-muted-foreground"
-                                }`}
-                              >
-                                {member.role === "Admin" && <Shield className="h-3 w-3" />}
-                                {member.role}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
+                    {detailLoading ? (
+                      <div className="flex items-center justify-center py-8">
+                        <Loader2 className="h-6 w-6 animate-spin text-primary" />
                       </div>
-                    </div>
-
-                    {/* Races section */}
-                    <div className="border-t border-border p-5">
-                      <div className="mb-3 flex items-center justify-between">
-                        <h4 className="flex items-center gap-2 text-sm font-semibold">
-                          <Trophy className="h-4 w-4 text-muted-foreground" />
-                          Carreras del equipo ({team.races.length})
-                        </h4>
-                        <button
-                          onClick={() =>
-                            setAddingRaceTeamId(addingRaceTeamId === team.id ? null : team.id)
-                          }
-                          className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium
-                                     hover:bg-muted"
-                        >
-                          <Plus className="h-3 w-3" />
-                          Agregar carrera
-                        </button>
-                      </div>
-
-                      {/* Add race picker */}
-                      {addingRaceTeamId === team.id && (
-                        <div className="mb-4 rounded-lg border border-border bg-background p-4">
-                          <p className="mb-2 text-xs font-medium text-muted-foreground">
-                            Selecciona una carrera del calendario:
-                          </p>
+                    ) : teamDetail && teamDetail.id === team.id ? (
+                      <>
+                        {/* Members */}
+                        <div className="p-5">
+                          <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                            <Users className="h-4 w-4 text-muted-foreground" />
+                            Miembros ({teamDetail.members.length})
+                          </h4>
                           <div className="space-y-2">
-                            {AVAILABLE_RACES.map((race) => (
-                              <button
-                                key={race.id}
-                                onClick={() => handleAddRace(team.id, race)}
-                                className="flex w-full items-center justify-between rounded-lg border border-border
-                                           px-3 py-2.5 text-left text-sm hover:bg-muted"
+                            {teamDetail.members.map((member) => (
+                              <div
+                                key={member.id}
+                                className="flex items-center justify-between rounded-lg border border-border bg-background px-4 py-2.5"
                               >
-                                <div>
-                                  <span className="font-medium">{race.name}</span>
-                                  <span className="ml-2 text-xs text-muted-foreground">
-                                    {formatDate(race.date)} - {race.location}
+                                <div className="flex items-center gap-3">
+                                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-sm font-medium">
+                                    {member.name.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+                                  </div>
+                                  <span className="text-sm font-medium">{member.name}</span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <span className="text-xs text-muted-foreground">
+                                    Desde {formatDate(member.joinedAt)}
+                                  </span>
+                                  <span
+                                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                                      member.role === "admin"
+                                        ? "bg-accent/10 text-accent"
+                                        : "bg-muted text-muted-foreground"
+                                    }`}
+                                  >
+                                    {member.role === "admin" && <Shield className="h-3 w-3" />}
+                                    {member.role === "admin" ? "Admin" : "Miembro"}
                                   </span>
                                 </div>
-                                <span className="text-xs text-muted-foreground">
-                                  {race.distances.join(", ")}
-                                </span>
-                              </button>
+                              </div>
                             ))}
                           </div>
                         </div>
-                      )}
 
-                      {team.races.length === 0 ? (
-                        <p className="py-4 text-center text-sm text-muted-foreground">
-                          No hay carreras agregadas todavia.
-                        </p>
-                      ) : (
-                        <div className="space-y-4">
-                          {team.races.map((race) => {
-                            const isPast = new Date(race.date + "T23:59:59") < new Date();
-                            return (
-                              <div
-                                key={race.id}
-                                className="rounded-lg border border-border bg-background overflow-hidden"
-                              >
-                                <div className="flex items-center justify-between px-4 py-3 bg-muted/30">
-                                  <div>
-                                    <h5 className="text-sm font-semibold">{race.name}</h5>
-                                    <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-                                      <span className="flex items-center gap-1">
-                                        <CalendarDays className="h-3 w-3" />
-                                        {formatDate(race.date)}
+                        {/* Races */}
+                        <div className="border-t border-border p-5">
+                          <div className="mb-3 flex items-center justify-between">
+                            <h4 className="flex items-center gap-2 text-sm font-semibold">
+                              <Trophy className="h-4 w-4 text-muted-foreground" />
+                              Carreras del equipo ({teamDetail.races.length})
+                            </h4>
+                            <button
+                              onClick={() => handleShowAddRace(team.id)}
+                              className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Agregar carrera
+                            </button>
+                          </div>
+
+                          {/* Add race picker */}
+                          {addingRaceTeamId === team.id && (
+                            <div className="mb-4 rounded-lg border border-border bg-background p-4">
+                              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                                Selecciona una carrera del calendario:
+                              </p>
+                              {calendarRaces.length === 0 ? (
+                                <p className="py-2 text-center text-xs text-muted-foreground">
+                                  No hay carreras futuras en el calendario.
+                                </p>
+                              ) : (
+                                <div className="max-h-48 space-y-2 overflow-y-auto">
+                                  {calendarRaces.slice(0, 10).map((race) => (
+                                    <button
+                                      key={race.id}
+                                      onClick={() => handleSignupForRace(team.id, race.id, race.distances?.[0]?.distance)}
+                                      className="flex w-full items-center justify-between rounded-lg border border-border
+                                                 px-3 py-2.5 text-left text-sm hover:bg-muted"
+                                    >
+                                      <div>
+                                        <span className="font-medium">{race.name}</span>
+                                        <span className="ml-2 text-xs text-muted-foreground">
+                                          {formatDate(race.eventDate)} - {race.location}
+                                        </span>
+                                      </div>
+                                      <span className="text-xs text-muted-foreground">
+                                        {race.distances?.map((d) => d.label).join(", ")}
                                       </span>
-                                      <span className="flex items-center gap-1">
-                                        <MapPin className="h-3 w-3" />
-                                        {race.location}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-xs text-muted-foreground">
-                                      {race.distances.join(" / ")}
-                                    </span>
-                                    {isPast && (
-                                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                                        Finalizada
-                                      </span>
-                                    )}
-                                  </div>
+                                    </button>
+                                  ))}
                                 </div>
+                              )}
+                            </div>
+                          )}
 
-                                {/* Signups table */}
-                                {race.signups.length > 0 ? (
-                                  <div className="divide-y divide-border">
-                                    {race.signups.map((signup) => (
-                                      <div
-                                        key={signup.memberId}
-                                        className="flex items-center justify-between px-4 py-2.5"
-                                      >
-                                        <div className="flex items-center gap-3">
-                                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                                            {signup.memberName
-                                              .split(" ")
-                                              .map((n) => n[0])
-                                              .join("")
-                                              .slice(0, 2)}
-                                          </div>
-                                          <span className="text-sm">{signup.memberName}</span>
-                                        </div>
-                                        <div className="flex items-center gap-3">
-                                          <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium">
-                                            {signup.distance}
+                          {teamDetail.races.length === 0 ? (
+                            <p className="py-4 text-center text-sm text-muted-foreground">
+                              No hay carreras agregadas todavia.
+                            </p>
+                          ) : (
+                            <div className="space-y-4">
+                              {teamDetail.races.map((tr) => {
+                                const isPast = new Date(tr.race.eventDate + "T23:59:59") < new Date();
+                                return (
+                                  <div
+                                    key={tr.race.id}
+                                    className="rounded-lg border border-border bg-background overflow-hidden"
+                                  >
+                                    <div className="flex items-center justify-between px-4 py-3 bg-muted/30">
+                                      <div>
+                                        <h5 className="text-sm font-semibold">{tr.race.name}</h5>
+                                        <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+                                          <span className="flex items-center gap-1">
+                                            <CalendarDays className="h-3 w-3" />
+                                            {formatDate(tr.race.eventDate)}
                                           </span>
-                                          <span
-                                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                              statusColor[signup.status] ?? ""
-                                            }`}
-                                          >
-                                            {signup.status}
+                                          <span className="flex items-center gap-1">
+                                            <MapPin className="h-3 w-3" />
+                                            {tr.race.location}
                                           </span>
-                                          {signup.resultTime && (
-                                            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                                              <Clock className="h-3 w-3" />
-                                              {signup.resultTime}
-                                            </span>
-                                          )}
-                                          {signup.resultPosition != null && (
-                                            <span className="text-xs font-medium text-accent">
-                                              #{signup.resultPosition}
-                                            </span>
-                                          )}
-                                          {isPast && signup.status !== "Completado" && (
-                                            <button
-                                              onClick={() => {
-                                                setResultModal({
-                                                  teamId: team.id,
-                                                  raceId: race.id,
-                                                  signup,
-                                                });
-                                                setResultTime("");
-                                                setResultPosition("");
-                                              }}
-                                              className="rounded-md border border-border px-2 py-0.5 text-xs hover:bg-muted"
-                                            >
-                                              + Resultado
-                                            </button>
-                                          )}
                                         </div>
                                       </div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <p className="px-4 py-3 text-center text-xs text-muted-foreground">
-                                    Nadie se anoto todavia.
-                                  </p>
-                                )}
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs text-muted-foreground">
+                                          {tr.race.distances?.map((d: { label: string }) => d.label).join(" / ")}
+                                        </span>
+                                        {isPast && (
+                                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                            Finalizada
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
 
-                                {/* Sign up button (for upcoming races) */}
-                                {!isPast && !race.signups.some((s) => s.memberId === "m1") && (
-                                  <div className="border-t border-border px-4 py-2.5">
-                                    <button
-                                      onClick={() => {
-                                        setTeams((prev) =>
-                                          prev.map((t) => {
-                                            if (t.id !== team.id) return t;
-                                            return {
-                                              ...t,
-                                              races: t.races.map((r) => {
-                                                if (r.id !== race.id) return r;
-                                                return {
-                                                  ...r,
-                                                  signups: [
-                                                    ...r.signups,
-                                                    {
-                                                      memberId: "m1",
-                                                      memberName: "Paco Baigorri",
-                                                      distance: r.distances[0],
-                                                      status: "Pendiente",
-                                                    },
-                                                  ],
-                                                };
-                                              }),
-                                            };
-                                          })
-                                        );
-                                      }}
-                                      className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                                    >
-                                      <UserPlus className="h-3 w-3" />
-                                      Anotarme
-                                    </button>
+                                    {/* Signups */}
+                                    {tr.signups.length > 0 ? (
+                                      <div className="divide-y divide-border">
+                                        {tr.signups.map((signup) => (
+                                          <div
+                                            key={signup.userId}
+                                            className="flex items-center justify-between px-4 py-2.5"
+                                          >
+                                            <div className="flex items-center gap-3">
+                                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                                                {signup.userName.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+                                              </div>
+                                              <span className="text-sm">{signup.userName}</span>
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                              {signup.selectedDistance && (
+                                                <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium">
+                                                  {signup.selectedDistance}K
+                                                </span>
+                                              )}
+                                              <span
+                                                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                                  statusColor[signup.status] ?? "bg-muted text-muted-foreground"
+                                                }`}
+                                              >
+                                                {statusLabel[signup.status] ?? signup.status}
+                                              </span>
+                                              {signup.resultTimeSeconds && (
+                                                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                                  <Clock className="h-3 w-3" />
+                                                  {formatTimeSeconds(signup.resultTimeSeconds)}
+                                                </span>
+                                              )}
+                                              {signup.resultPosition != null && (
+                                                <span className="text-xs font-medium text-accent">
+                                                  #{signup.resultPosition}
+                                                </span>
+                                              )}
+                                              {isPast && signup.status !== "completed" && (
+                                                <button
+                                                  onClick={() => {
+                                                    setResultModal({ teamId: team.id, raceId: tr.race.id, signup });
+                                                    setResultTime("");
+                                                    setResultPosition("");
+                                                  }}
+                                                  className="rounded-md border border-border px-2 py-0.5 text-xs hover:bg-muted"
+                                                >
+                                                  + Resultado
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <p className="px-4 py-3 text-center text-xs text-muted-foreground">
+                                        Nadie se anoto todavia.
+                                      </p>
+                                    )}
+
+                                    {/* Sign up button */}
+                                    {!isPast && !tr.signups.some((s) => s.userId === teamDetail.members.find((m) => m.role === "admin")?.id) && (
+                                      <div className="border-t border-border px-4 py-2.5">
+                                        <button
+                                          onClick={() => handleSignupForRace(team.id, tr.race.id, tr.race.distances?.[0]?.distance)}
+                                          className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                                        >
+                                          <UserPlus className="h-3 w-3" />
+                                          Anotarme
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                            );
-                          })}
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      </>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -651,16 +693,12 @@ export default function EquiposPage() {
           <div className="mx-4 w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-lg font-bold">Crear equipo</h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="rounded-lg p-1.5 hover:bg-muted"
-              >
+              <button onClick={() => setShowCreateModal(false)} className="rounded-lg p-1.5 hover:bg-muted">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-4">
-              {/* Nombre */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">
                   Nombre del equipo <span className="text-danger">*</span>
@@ -678,7 +716,6 @@ export default function EquiposPage() {
                 <p className="mt-1 text-xs text-muted-foreground">{newName.length}/100</p>
               </div>
 
-              {/* Descripcion */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">Descripcion</label>
                 <textarea
@@ -692,31 +729,24 @@ export default function EquiposPage() {
                 />
               </div>
 
-              {/* Publico / Privado toggle */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">Visibilidad</label>
                 <div className="flex gap-2">
                   <button
                     onClick={() => setNewIsPublic(true)}
                     className={`flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium ${
-                      newIsPublic
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border hover:bg-muted"
+                      newIsPublic ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"
                     }`}
                   >
-                    <Globe className="h-4 w-4" />
-                    Publico
+                    <Globe className="h-4 w-4" /> Publico
                   </button>
                   <button
                     onClick={() => setNewIsPublic(false)}
                     className={`flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium ${
-                      !newIsPublic
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border hover:bg-muted"
+                      !newIsPublic ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"
                     }`}
                   >
-                    <Lock className="h-4 w-4" />
-                    Privado
+                    <Lock className="h-4 w-4" /> Privado
                   </button>
                 </div>
               </div>
@@ -731,10 +761,11 @@ export default function EquiposPage() {
               </button>
               <button
                 onClick={handleCreateTeam}
-                disabled={!newName.trim()}
-                className="rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white
-                           hover:bg-primary-dark disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!newName.trim() || creating}
+                className="flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold
+                           text-white hover:bg-primary-dark disabled:opacity-50 disabled:cursor-not-allowed"
               >
+                {creating && <Loader2 className="h-4 w-4 animate-spin" />}
                 Crear
               </button>
             </div>
@@ -748,16 +779,13 @@ export default function EquiposPage() {
           <div className="mx-4 w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xl">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-lg font-bold">Agregar resultado</h2>
-              <button
-                onClick={() => setResultModal(null)}
-                className="rounded-lg p-1.5 hover:bg-muted"
-              >
+              <button onClick={() => setResultModal(null)} className="rounded-lg p-1.5 hover:bg-muted">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <p className="mb-4 text-sm text-muted-foreground">
-              {resultModal.signup.memberName} - {resultModal.signup.distance}
+              {resultModal.signup.userName}
             </p>
 
             <div className="space-y-4">
@@ -797,9 +825,11 @@ export default function EquiposPage() {
               </button>
               <button
                 onClick={handleSaveResult}
-                className="rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white
-                           hover:bg-primary-dark"
+                disabled={savingResult}
+                className="flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold
+                           text-white hover:bg-primary-dark disabled:opacity-50"
               >
+                {savingResult && <Loader2 className="h-4 w-4 animate-spin" />}
                 Guardar
               </button>
             </div>

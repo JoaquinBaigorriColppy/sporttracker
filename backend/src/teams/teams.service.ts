@@ -54,30 +54,101 @@ export class TeamsService {
 
   /**
    * Retorna todos los equipos donde el usuario es miembro.
+   * Incluye member count y el role del usuario actual.
    */
-  async findUserTeams(userId: string): Promise<Team[]> {
+  async findUserTeams(userId: string) {
     const memberships = await this.membersRepository.find({
       where: { user: { id: userId } },
-      relations: ['team', 'team.createdBy'],
+      relations: ['team'],
     });
 
-    return memberships.map((m) => m.team);
+    const results = [];
+    for (const membership of memberships) {
+      const memberCount = await this.membersRepository.count({
+        where: { team: { id: membership.team.id } },
+      });
+
+      results.push({
+        ...membership.team,
+        memberCount,
+        myRole: membership.role,
+      });
+    }
+
+    return results;
   }
 
   /**
-   * Retorna un equipo con sus miembros y inscripciones a carreras.
+   * Retorna un equipo con sus miembros (con datos del user)
+   * y las inscripciones a carreras agrupadas.
    */
-  async findOne(teamId: string): Promise<Team> {
+  async findOne(teamId: string) {
     const team = await this.teamsRepository.findOne({
       where: { id: teamId },
-      relations: ['createdBy'],
     });
 
     if (!team) {
       throw new NotFoundException('Equipo no encontrado');
     }
 
-    return team;
+    // Obtener miembros con datos del usuario
+    const members = await this.membersRepository.find({
+      where: { team: { id: teamId } },
+      relations: ['user'],
+      order: { joinedAt: 'ASC' },
+    });
+
+    // Obtener inscripciones a carreras con datos de carrera y usuario
+    const signups = await this.signupsRepository.find({
+      where: { team: { id: teamId } },
+      relations: ['raceCalendar', 'user'],
+      order: { createdAt: 'ASC' },
+    });
+
+    // Agrupar signups por carrera
+    const racesMap = new Map<string, {
+      race: { id: string; name: string; eventDate: string; location: string; distances: unknown[] };
+      signups: { userId: string; userName: string; selectedDistance: number | null; status: string; resultTimeSeconds: number | null; resultPosition: number | null }[];
+    }>();
+
+    for (const signup of signups) {
+      if (!signup.raceCalendar) continue;
+      const raceId = signup.raceCalendar.id;
+
+      if (!racesMap.has(raceId)) {
+        racesMap.set(raceId, {
+          race: {
+            id: signup.raceCalendar.id,
+            name: signup.raceCalendar.name,
+            eventDate: signup.raceCalendar.eventDate,
+            location: signup.raceCalendar.location,
+            distances: signup.raceCalendar.distances || [],
+          },
+          signups: [],
+        });
+      }
+
+      racesMap.get(raceId)!.signups.push({
+        userId: signup.user?.id || '',
+        userName: signup.user ? `${signup.user.firstName} ${signup.user.lastName}` : 'Unknown',
+        selectedDistance: signup.selectedDistance,
+        status: signup.status,
+        resultTimeSeconds: signup.resultTimeSeconds,
+        resultPosition: signup.resultPosition,
+      });
+    }
+
+    return {
+      ...team,
+      members: members.map((m) => ({
+        id: m.user?.id || m.id,
+        name: m.user ? `${m.user.firstName} ${m.user.lastName}` : 'Unknown',
+        email: m.user?.email,
+        role: m.role,
+        joinedAt: m.joinedAt,
+      })),
+      races: Array.from(racesMap.values()),
+    };
   }
 
   /**
