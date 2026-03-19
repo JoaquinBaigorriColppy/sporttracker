@@ -2,14 +2,13 @@
 
 import { useState, useEffect, useCallback } from "react";
 import {
-  Trophy,
+  Flame,
   TrendingUp,
   Timer,
   MapPin,
   Calendar,
-  Activity,
+  Flag,
   Route,
-  Gauge,
   Medal,
   Filter,
   Loader2,
@@ -234,7 +233,7 @@ export default function RecordsPage() {
       {/* Stats summary */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-5 text-center">
-          <Activity className="mx-auto mb-2 h-5 w-5 text-primary" />
+          <Flag className="mx-auto mb-2 h-5 w-5 text-primary" />
           <p className="text-3xl font-bold">{stats?.totalRaces ?? 0}</p>
           <p className="text-sm text-muted-foreground">Carreras totales</p>
         </div>
@@ -244,7 +243,7 @@ export default function RecordsPage() {
           <p className="text-sm text-muted-foreground">Distancia total</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-5 text-center">
-          <Gauge className="mx-auto mb-2 h-5 w-5 text-success" />
+          <Timer className="mx-auto mb-2 h-5 w-5 text-success" />
           <p className="text-3xl font-bold">{stats?.kmThisMonth ?? 0} km</p>
           <p className="text-sm text-muted-foreground">Km este mes</p>
         </div>
@@ -275,7 +274,7 @@ export default function RecordsPage() {
                         best ? "bg-accent/10" : "bg-muted"
                       }`}
                     >
-                      <Trophy
+                      <Flame
                         className={`h-5 w-5 ${
                           best ? "text-accent" : "text-muted-foreground/40"
                         }`}
@@ -394,7 +393,7 @@ export default function RecordsPage() {
                             {r.pace}
                           </span>
                           {isBest && (
-                            <Trophy className="h-4 w-4 shrink-0 text-accent" />
+                            <Flame className="h-4 w-4 shrink-0 text-accent" />
                           )}
                         </div>
                       );

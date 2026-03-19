@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Calendar,
-  History,
-  Trophy,
+  Flag,
+  Footprints,
+  Medal,
   Users,
   X,
 } from "lucide-react";
@@ -26,17 +26,17 @@ const navigation = [
   {
     name: "Calendario",
     href: "/dashboard/calendario",
-    icon: Calendar,
+    icon: Flag,
   },
   {
     name: "Mi Historial",
     href: "/dashboard/historial",
-    icon: History,
+    icon: Footprints,
   },
   {
     name: "Records",
     href: "/dashboard/records",
-    icon: Trophy,
+    icon: Medal,
   },
   {
     name: "Equipos",
@@ -75,7 +75,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"
+              d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-4.5A3.375 3.375 0 0012.75 11h-.5A3.375 3.375 0 009 14.25v4.5m3.75-12V3"
             />
           </svg>
         </div>

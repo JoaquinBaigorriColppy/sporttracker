@@ -2,13 +2,13 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  History,
+  Footprints,
   Plus,
   Upload,
   X,
-  Trophy,
-  MapPin,
-  CalendarDays,
+  Flag,
+  Route,
+  CalendarCheck,
   ArrowUpDown,
   FileSpreadsheet,
   ChevronDown,
@@ -331,7 +331,7 @@ export default function HistorialPage() {
         <div className="rounded-xl border border-border bg-card p-5">
           <div className="flex items-center gap-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent/10">
-              <Trophy className="h-5 w-5 text-accent" />
+              <Flag className="h-5 w-5 text-accent" />
             </div>
             <div>
               <p className="text-2xl font-bold">{totalRaces}</p>
@@ -342,7 +342,7 @@ export default function HistorialPage() {
         <div className="rounded-xl border border-border bg-card p-5">
           <div className="flex items-center gap-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10">
-              <MapPin className="h-5 w-5 text-primary" />
+              <Route className="h-5 w-5 text-primary" />
             </div>
             <div>
               <p className="text-2xl font-bold">{totalDistanceKm.toFixed(1)} km</p>
@@ -353,7 +353,7 @@ export default function HistorialPage() {
         <div className="rounded-xl border border-border bg-card p-5">
           <div className="flex items-center gap-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-success/10">
-              <CalendarDays className="h-5 w-5 text-success" />
+              <CalendarCheck className="h-5 w-5 text-success" />
             </div>
             <div>
               <p className="text-2xl font-bold">{racesThisYear}</p>
@@ -397,7 +397,7 @@ export default function HistorialPage() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
-            <History className="mb-3 h-12 w-12 text-muted-foreground/40" />
+            <Footprints className="mb-3 h-12 w-12 text-muted-foreground/40" />
             <p className="text-muted-foreground">
               Todavia no cargaste ninguna carrera.
             </p>

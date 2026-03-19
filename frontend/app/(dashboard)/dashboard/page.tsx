@@ -2,12 +2,11 @@
 
 import { useState, useEffect } from "react";
 import {
-  Trophy,
-  Calendar,
+  Flag,
   Timer,
-  TrendingUp,
+  Footprints,
 } from "lucide-react";
-import { ExternalLink, Newspaper, RefreshCw } from "lucide-react";
+import { ExternalLink, Newspaper, RefreshCw, CalendarCheck } from "lucide-react";
 import { api, StatsSummary, PersonalRecord, RaceCalendarItem, NewsArticle } from "../../../lib/api";
 
 /**
@@ -68,14 +67,14 @@ export default function DashboardPage() {
     {
       label: "Carreras totales",
       value: loading ? "..." : String(summary?.totalRaces ?? 0),
-      icon: Trophy,
+      icon: Flag,
       color: "text-accent",
       bgColor: "bg-accent/10",
     },
     {
       label: "Proxima carrera",
       value: loading ? "..." : nextRace,
-      icon: Calendar,
+      icon: CalendarCheck,
       color: "text-primary",
       bgColor: "bg-primary/10",
     },
@@ -89,7 +88,7 @@ export default function DashboardPage() {
     {
       label: "Km este mes",
       value: loading ? "..." : String(summary?.kmThisMonth ?? 0),
-      icon: TrendingUp,
+      icon: Footprints,
       color: "text-warning",
       bgColor: "bg-warning/10",
     },
@@ -141,7 +140,7 @@ export default function DashboardPage() {
             </div>
           ) : upcomingRaces.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Calendar className="mb-3 h-10 w-10 text-muted-foreground/40" />
+              <Flag className="mb-3 h-10 w-10 text-muted-foreground/40" />
               <p className="text-sm text-muted-foreground">
                 No hay carreras cargadas aun.
               </p>
@@ -157,7 +156,7 @@ export default function DashboardPage() {
                   className="flex items-center gap-3 rounded-lg border border-border p-3"
                 >
                   <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                    <Calendar className="h-5 w-5 text-primary" />
+                    <Flag className="h-5 w-5 text-primary" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{race.name}</p>
@@ -253,7 +252,7 @@ export default function DashboardPage() {
       <div className="rounded-xl border border-border bg-card p-6">
         <h2 className="mb-4 text-lg font-semibold">Actividad reciente</h2>
         <div className="flex flex-col items-center justify-center py-8 text-center">
-          <Timer className="mb-3 h-10 w-10 text-muted-foreground/40" />
+          <Footprints className="mb-3 h-10 w-10 text-muted-foreground/40" />
           <p className="text-sm text-muted-foreground">
             Todavia no registraste ninguna carrera.
           </p>

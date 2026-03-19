@@ -71,13 +71,16 @@ export class ImportController {
       throw new BadRequestException('No se recibio ningun archivo');
     }
 
-    const parsed = this.importService.parseExcel(file.buffer, file.originalname);
+    const result = this.importService.parseExcel(file.buffer, file.originalname);
 
     return {
       fileName: file.originalname,
-      totalRows: parsed.length,
-      preview: parsed.slice(0, 10), // Mostrar max 10 filas en preview
-      allData: parsed,
+      totalRows: result.races.length,
+      preview: result.races.slice(0, 10), // Mostrar max 10 filas en preview
+      allData: result.races,
+      columnMapping: result.columnMapping,
+      errors: result.errors,
+      headerRowOffset: result.headerRowOffset,
     };
   }
 
