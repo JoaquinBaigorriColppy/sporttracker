@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import {
   History,
   Plus,
@@ -12,16 +12,60 @@ import {
   ArrowUpDown,
   FileSpreadsheet,
   ChevronDown,
+  Trash2,
+  Loader2,
 } from "lucide-react";
+import { api, RaceHistoryItem, CreateHistoryRace } from "../../../../lib/api";
 
 /* ------------------------------------------------------------------ */
-/*  Types                                                              */
+/*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
-interface Race {
-  id: string;
+const DEPORTES = ["Running", "Ciclismo", "Natacion", "Duatlon", "Triatlon"];
+const TIPOS = ["Calle", "Trail", "Cross", "Montaña", "Pista", "Otro"];
+
+function formatTime(totalSeconds: number) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`;
+  return `${pad(m)}:${pad(s)}`;
+}
+
+function hmsToSeconds(h: number, m: number, s: number) {
+  return h * 3600 + m * 60 + s;
+}
+
+function secondsToHms(totalSeconds: number) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return { h, m, s };
+}
+
+/** Returns pace as "X:XX min/km" */
+function calcPaceFromSeconds(timeSeconds: number, dist: number, distanceUnit: string) {
+  if (dist <= 0 || timeSeconds <= 0) return "—";
+  const distKm = distanceUnit === "mi" ? dist * 1.60934 : dist;
+  const totalMin = timeSeconds / 60;
+  const pace = totalMin / distKm;
+  const paceMin = Math.floor(pace);
+  const paceSec = Math.round((pace - paceMin) * 60);
+  return `${paceMin}:${String(paceSec).padStart(2, "0")} min/km`;
+}
+
+function distKm(dist: number, unit: string) {
+  return unit === "mi" ? dist * 1.60934 : dist;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Simulated import preview rows                                      */
+/* ------------------------------------------------------------------ */
+
+interface SimulatedImportRow {
   nombre: string;
-  fecha: string; // YYYY-MM-DD
+  fecha: string;
   deporte: string;
   tipo: string;
   distancia: number;
@@ -32,113 +76,9 @@ interface Race {
   posicionGeneral?: number;
   posicionCategoria?: number;
   totalParticipantes?: number;
-  notas?: string;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                            */
-/* ------------------------------------------------------------------ */
-
-const DEPORTES = ["Running", "Ciclismo", "Natacion", "Duatlon", "Triatlon"];
-const TIPOS = ["Calle", "Trail", "Cross", "Montaña", "Pista", "Otro"];
-
-function uid() {
-  return Math.random().toString(36).slice(2, 10);
-}
-
-function formatTime(h: number, m: number, s: number) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`;
-  return `${pad(m)}:${pad(s)}`;
-}
-
-/** Returns pace as "X:XX min/km" */
-function calcPace(h: number, m: number, s: number, dist: number, unidad: "km" | "mi") {
-  if (dist <= 0) return "—";
-  const distKm = unidad === "mi" ? dist * 1.60934 : dist;
-  const totalMin = h * 60 + m + s / 60;
-  const pace = totalMin / distKm;
-  const paceMin = Math.floor(pace);
-  const paceSec = Math.round((pace - paceMin) * 60);
-  return `${paceMin}:${String(paceSec).padStart(2, "0")} min/km`;
-}
-
-function distKm(dist: number, unidad: "km" | "mi") {
-  return unidad === "mi" ? dist * 1.60934 : dist;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Sample data                                                        */
-/* ------------------------------------------------------------------ */
-
-const SAMPLE_RACES: Race[] = [
-  {
-    id: uid(),
-    nombre: "Maraton de Buenos Aires",
-    fecha: "2025-10-12",
-    deporte: "Running",
-    tipo: "Calle",
-    distancia: 42.195,
-    unidad: "km",
-    tiempoHoras: 3,
-    tiempoMinutos: 45,
-    tiempoSegundos: 22,
-    posicionGeneral: 1520,
-    posicionCategoria: 230,
-    totalParticipantes: 12000,
-    notas: "Primera maraton completa. Dia perfecto.",
-  },
-  {
-    id: uid(),
-    nombre: "Trail de las Sierras",
-    fecha: "2025-06-15",
-    deporte: "Running",
-    tipo: "Trail",
-    distancia: 21,
-    unidad: "km",
-    tiempoHoras: 2,
-    tiempoMinutos: 18,
-    tiempoSegundos: 5,
-    posicionGeneral: 85,
-    posicionCategoria: 12,
-    totalParticipantes: 400,
-  },
-  {
-    id: uid(),
-    nombre: "Duatlon Sprint Rosario",
-    fecha: "2026-02-22",
-    deporte: "Duatlon",
-    tipo: "Calle",
-    distancia: 25,
-    unidad: "km",
-    tiempoHoras: 1,
-    tiempoMinutos: 12,
-    tiempoSegundos: 40,
-    posicionGeneral: 45,
-    totalParticipantes: 200,
-  },
-  {
-    id: uid(),
-    nombre: "10K Nocturna Cordoba",
-    fecha: "2026-03-01",
-    deporte: "Running",
-    tipo: "Calle",
-    distancia: 10,
-    unidad: "km",
-    tiempoHoras: 0,
-    tiempoMinutos: 46,
-    tiempoSegundos: 15,
-    posicionGeneral: 310,
-    posicionCategoria: 52,
-    totalParticipantes: 3000,
-  },
-];
-
-/* ------------------------------------------------------------------ */
-/*  Simulated import preview rows                                      */
-/* ------------------------------------------------------------------ */
-
-const SIMULATED_IMPORT: Omit<Race, "id">[] = [
+const SIMULATED_IMPORT: SimulatedImportRow[] = [
   {
     nombre: "Media Maraton San Isidro",
     fecha: "2025-09-08",
@@ -167,16 +107,58 @@ const SIMULATED_IMPORT: Omit<Race, "id">[] = [
   },
 ];
 
+function simulatedRowToCreateHistoryRace(row: SimulatedImportRow): CreateHistoryRace {
+  return {
+    raceName: row.nombre,
+    raceDate: row.fecha,
+    sport: row.deporte,
+    raceType: row.tipo,
+    distance: row.distancia,
+    distanceUnit: row.unidad,
+    timeSeconds: hmsToSeconds(row.tiempoHoras, row.tiempoMinutos, row.tiempoSegundos),
+    positionGeneral: row.posicionGeneral,
+    positionCategory: row.posicionCategoria,
+    totalParticipants: row.totalParticipantes,
+  };
+}
+
+function formatTimeHms(h: number, m: number, s: number) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`;
+  return `${pad(m)}:${pad(s)}`;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
 export default function HistorialPage() {
-  const [races, setRaces] = useState<Race[]>(SAMPLE_RACES);
+  const [races, setRaces] = useState<RaceHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [sportFilter, setSportFilter] = useState<string>("Todos");
   const [sortAsc, setSortAsc] = useState(false); // false = newest first
+  const [submitting, setSubmitting] = useState(false);
+
+  /* ---------- Fetch data ---------- */
+  const fetchHistory = useCallback(async () => {
+    try {
+      setError(null);
+      setLoading(true);
+      const data = await api.getHistory();
+      setRaces(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al cargar el historial");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
 
   /* ---------- Form state ---------- */
   const emptyForm = {
@@ -197,48 +179,69 @@ export default function HistorialPage() {
   const [form, setForm] = useState(emptyForm);
 
   /* ---------- Import state ---------- */
-  const [importPreview, setImportPreview] = useState<Omit<Race, "id">[] | null>(null);
+  const [importPreview, setImportPreview] = useState<SimulatedImportRow[] | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   /* ---------- Derived ---------- */
   const currentYear = new Date().getFullYear();
 
   const filtered = useMemo(() => {
-    let list = sportFilter === "Todos" ? races : races.filter((r) => r.deporte === sportFilter);
+    let list = sportFilter === "Todos" ? races : races.filter((r) => r.sport === sportFilter);
     list = [...list].sort((a, b) => {
-      const cmp = a.fecha.localeCompare(b.fecha);
+      const cmp = a.raceDate.localeCompare(b.raceDate);
       return sortAsc ? cmp : -cmp;
     });
     return list;
   }, [races, sportFilter, sortAsc]);
 
   const totalRaces = races.length;
-  const totalDistanceKm = races.reduce((sum, r) => sum + distKm(r.distancia, r.unidad), 0);
-  const racesThisYear = races.filter((r) => r.fecha.startsWith(String(currentYear))).length;
+  const totalDistanceKm = races.reduce((sum, r) => sum + distKm(r.distance, r.distanceUnit), 0);
+  const racesThisYear = races.filter((r) => r.raceDate.startsWith(String(currentYear))).length;
 
   /* ---------- Handlers ---------- */
 
-  function handleAddRace(e: React.FormEvent) {
+  async function handleAddRace(e: React.FormEvent) {
     e.preventDefault();
-    const newRace: Race = {
-      id: uid(),
-      nombre: form.nombre,
-      fecha: form.fecha,
-      deporte: form.deporte,
-      tipo: form.tipo,
-      distancia: Number(form.distancia),
-      unidad: form.unidad,
-      tiempoHoras: Number(form.tiempoHoras) || 0,
-      tiempoMinutos: Number(form.tiempoMinutos) || 0,
-      tiempoSegundos: Number(form.tiempoSegundos) || 0,
-      posicionGeneral: form.posicionGeneral ? Number(form.posicionGeneral) : undefined,
-      posicionCategoria: form.posicionCategoria ? Number(form.posicionCategoria) : undefined,
-      totalParticipantes: form.totalParticipantes ? Number(form.totalParticipantes) : undefined,
-      notas: form.notas || undefined,
-    };
-    setRaces((prev) => [newRace, ...prev]);
-    setForm(emptyForm);
-    setShowAddModal(false);
+    setSubmitting(true);
+    setError(null);
+    try {
+      const payload: CreateHistoryRace = {
+        raceName: form.nombre,
+        raceDate: form.fecha,
+        sport: form.deporte,
+        raceType: form.tipo,
+        distance: Number(form.distancia),
+        distanceUnit: form.unidad,
+        timeSeconds: hmsToSeconds(
+          Number(form.tiempoHoras) || 0,
+          Number(form.tiempoMinutos) || 0,
+          Number(form.tiempoSegundos) || 0,
+        ),
+        positionGeneral: form.posicionGeneral ? Number(form.posicionGeneral) : undefined,
+        positionCategory: form.posicionCategoria ? Number(form.posicionCategoria) : undefined,
+        totalParticipants: form.totalParticipantes ? Number(form.totalParticipantes) : undefined,
+        notes: form.notas || undefined,
+      };
+      await api.createHistoryRace(payload);
+      setForm(emptyForm);
+      setShowAddModal(false);
+      await fetchHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al crear la carrera");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteRace(id: string) {
+    if (!confirm("¿Seguro que quieres eliminar esta carrera?")) return;
+    setError(null);
+    try {
+      await api.deleteHistoryRace(id);
+      await fetchHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al eliminar la carrera");
+    }
   }
 
   function handleFileDrop(e: React.DragEvent) {
@@ -255,12 +258,21 @@ export default function HistorialPage() {
     }
   }
 
-  function confirmImport() {
+  async function confirmImport() {
     if (!importPreview) return;
-    const imported = importPreview.map((r) => ({ ...r, id: uid() }));
-    setRaces((prev) => [...imported, ...prev]);
-    setImportPreview(null);
-    setShowImportModal(false);
+    setSubmitting(true);
+    setError(null);
+    try {
+      const batch: CreateHistoryRace[] = importPreview.map(simulatedRowToCreateHistoryRace);
+      await api.importHistoryBatch(batch);
+      setImportPreview(null);
+      setShowImportModal(false);
+      await fetchHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al importar las carreras");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   /* ---------- Render ---------- */
@@ -293,6 +305,13 @@ export default function HistorialPage() {
           </button>
         </div>
       </div>
+
+      {/* Error banner */}
+      {error && (
+        <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {error}
+        </div>
+      )}
 
       {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -358,7 +377,12 @@ export default function HistorialPage() {
 
       {/* Race table */}
       <div className="rounded-xl border border-border bg-card">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <Loader2 className="mb-3 h-10 w-10 animate-spin text-muted-foreground/60" />
+            <p className="text-muted-foreground">Cargando historial...</p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <History className="mb-3 h-12 w-12 text-muted-foreground/40" />
             <p className="text-muted-foreground">
@@ -380,6 +404,7 @@ export default function HistorialPage() {
                   <th className="px-4 py-3 font-medium">Tiempo</th>
                   <th className="px-4 py-3 font-medium">Ritmo</th>
                   <th className="px-4 py-3 font-medium">Posicion</th>
+                  <th className="px-4 py-3 font-medium"></th>
                 </tr>
               </thead>
               <tbody>
@@ -389,31 +414,40 @@ export default function HistorialPage() {
                     className="border-b border-border last:border-b-0 hover:bg-muted/50"
                   >
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {new Date(r.fecha + "T00:00:00").toLocaleDateString("es-AR", {
+                      {new Date(r.raceDate + "T00:00:00").toLocaleDateString("es-AR", {
                         day: "2-digit",
                         month: "short",
                         year: "numeric",
                       })}
                     </td>
-                    <td className="px-4 py-3 font-medium">{r.nombre}</td>
+                    <td className="px-4 py-3 font-medium">{r.raceName}</td>
                     <td className="px-4 py-3">
                       <span className="inline-block rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-                        {r.deporte}
+                        {r.sport}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      {r.distancia} {r.unidad}
+                      {r.distance} {r.distanceUnit}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      {formatTime(r.tiempoHoras, r.tiempoMinutos, r.tiempoSegundos)}
+                      {formatTime(r.timeSeconds)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {calcPace(r.tiempoHoras, r.tiempoMinutos, r.tiempoSegundos, r.distancia, r.unidad)}
+                      {calcPaceFromSeconds(r.timeSeconds, r.distance, r.distanceUnit)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      {r.posicionGeneral
-                        ? `${r.posicionGeneral}${r.totalParticipantes ? ` / ${r.totalParticipantes}` : ""}`
+                      {r.positionGeneral
+                        ? `${r.positionGeneral}${r.totalParticipants ? ` / ${r.totalParticipants}` : ""}`
                         : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <button
+                        onClick={() => handleDeleteRace(r.id)}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                        title="Eliminar carrera"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -631,8 +665,10 @@ export default function HistorialPage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
+                  disabled={submitting}
+                  className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-50"
                 >
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   Guardar carrera
                 </button>
               </div>
@@ -724,7 +760,7 @@ export default function HistorialPage() {
                           <td className="px-3 py-2">{r.deporte}</td>
                           <td className="px-3 py-2">{r.distancia} {r.unidad}</td>
                           <td className="px-3 py-2">
-                            {formatTime(r.tiempoHoras, r.tiempoMinutos, r.tiempoSegundos)}
+                            {formatTimeHms(r.tiempoHoras, r.tiempoMinutos, r.tiempoSegundos)}
                           </td>
                         </tr>
                       ))}
@@ -741,8 +777,10 @@ export default function HistorialPage() {
                   </button>
                   <button
                     onClick={confirmImport}
-                    className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
+                    disabled={submitting}
+                    className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-50"
                   >
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     Importar {importPreview.length} carrera{importPreview.length !== 1 && "s"}
                   </button>
                 </div>

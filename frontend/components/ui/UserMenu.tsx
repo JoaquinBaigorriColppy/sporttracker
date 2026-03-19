@@ -24,17 +24,14 @@ import {
  * - Se cierra al hacer click fuera
  * - role="menu" y role="menuitem" para screen readers
  */
-export default function UserMenu() {
+interface UserMenuProps {
+  user: { firstName: string; lastName: string; email: string } | null;
+}
+
+export default function UserMenu({ user }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
-
-  // TODO: Obtener del contexto de auth cuando este conectado al backend
-  const user = {
-    firstName: "Usuario",
-    lastName: "Demo",
-    email: "demo@sporttracker.com",
-  };
 
   // Cerrar menu al hacer click fuera
   useEffect(() => {
@@ -66,6 +63,15 @@ export default function UserMenu() {
     router.push("/login");
     router.refresh();
   };
+
+  if (!user) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-2">
+        <div className="h-8 w-8 animate-pulse rounded-full bg-muted" />
+        <div className="hidden h-4 w-20 animate-pulse rounded bg-muted md:block" />
+      </div>
+    );
+  }
 
   const initials =
     (user.firstName?.[0] || "") + (user.lastName?.[0] || "");

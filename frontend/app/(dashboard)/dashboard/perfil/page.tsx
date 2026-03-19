@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Save, Loader2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Save, Loader2, AlertCircle } from "lucide-react";
+import { api } from "../../../../lib/api";
 
 const SPORTS_OPTIONS = [
   { value: "running", label: "Running" },
@@ -13,23 +14,47 @@ const SPORTS_OPTIONS = [
 
 export default function PerfilPage() {
   const [isLoading, setIsLoading] = useState(false);
+  const [isFetching, setIsFetching] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // TODO: Cargar desde el backend
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
     alias: "",
     bio: "",
     yearsExperience: 0,
-    preferredSports: ["running"],
+    preferredSports: [] as string[],
   });
+
+  useEffect(() => {
+    async function fetchProfile() {
+      try {
+        const profile = await api.getProfile();
+        setForm({
+          firstName: profile.firstName ?? "",
+          lastName: profile.lastName ?? "",
+          alias: profile.alias ?? "",
+          bio: profile.bio ?? "",
+          yearsExperience: profile.yearsExperience ?? 0,
+          preferredSports: profile.preferredSports ?? [],
+        });
+      } catch (err) {
+        console.error("Error fetching profile:", err);
+        setError("No se pudo cargar el perfil. Intenta de nuevo.");
+      } finally {
+        setIsFetching(false);
+      }
+    }
+    fetchProfile();
+  }, []);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
     setSaved(false);
+    setError(null);
   };
 
   const toggleSport = (sport: string) => {
@@ -40,16 +65,39 @@ export default function PerfilPage() {
         : [...prev.preferredSports, sport],
     }));
     setSaved(false);
+    setError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    // TODO: Llamar al backend PATCH /api/users/profile
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    setIsLoading(false);
-    setSaved(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await api.updateProfile({
+        firstName: form.firstName,
+        lastName: form.lastName,
+        alias: form.alias || undefined,
+        bio: form.bio || undefined,
+        yearsExperience: Number(form.yearsExperience),
+        preferredSports: form.preferredSports,
+      });
+      setSaved(true);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Error al guardar los cambios";
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  if (isFetching) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -185,6 +233,14 @@ export default function PerfilPage() {
             ))}
           </div>
         </div>
+
+        {/* Error message */}
+        {error && (
+          <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
         {/* Submit */}
         <div className="flex items-center gap-3">

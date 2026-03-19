@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Calendar,
   Plus,
@@ -10,10 +10,11 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Trash2,
+  Loader2,
 } from "lucide-react";
+import { api, type RaceCalendarItem, type CreateCalendarRace } from "../../../../lib/api";
 
-/* ─── Types ─── */
+/* ─── Types (frontend display) ─── */
 
 type TipoCarrera = "Calle" | "Trail" | "Cross" | "Duatlon" | "Ciclismo" | "Natacion" | "Triatlon";
 type Deporte = "Running" | "Ciclismo" | "Natacion" | "Duatlon" | "Triatlon";
@@ -23,18 +24,33 @@ interface Distancia {
   etiqueta: string;
 }
 
-interface Carrera {
-  id: string;
-  nombre: string;
-  fecha: string;          // ISO date string YYYY-MM-DD
-  tipo: TipoCarrera;
-  deporte: Deporte;
-  distancias: Distancia[];
-  ubicacion: string;
-  provincia: string;
-  descripcion: string;
-  url: string;
-}
+/* ─── Mapping helpers: frontend (Spanish) <-> backend (English) ─── */
+
+const TIPO_TO_RACE_TYPE: Record<TipoCarrera, string> = {
+  Calle: "street",
+  Trail: "trail",
+  Cross: "cross",
+  Duatlon: "duathlon",
+  Ciclismo: "cycling",
+  Natacion: "swimming",
+  Triatlon: "triathlon",
+};
+
+const RACE_TYPE_TO_TIPO: Record<string, TipoCarrera> = Object.fromEntries(
+  Object.entries(TIPO_TO_RACE_TYPE).map(([k, v]) => [v, k as TipoCarrera])
+) as Record<string, TipoCarrera>;
+
+const DEPORTE_TO_SPORT: Record<Deporte, string> = {
+  Running: "running",
+  Ciclismo: "cycling",
+  Natacion: "swimming",
+  Duatlon: "duathlon",
+  Triatlon: "triathlon",
+};
+
+const SPORT_TO_DEPORTE: Record<string, Deporte> = Object.fromEntries(
+  Object.entries(DEPORTE_TO_SPORT).map(([k, v]) => [v, k as Deporte])
+) as Record<string, Deporte>;
 
 /* ─── Constants ─── */
 
@@ -60,108 +76,43 @@ const SPORT_COLORS: Record<Deporte, string> = {
   Triatlon: "bg-danger/10 text-danger",
 };
 
-/* ─── Example data ─── */
-
-const INITIAL_RACES: Carrera[] = [
-  {
-    id: "1",
-    nombre: "Maraton de Buenos Aires",
-    fecha: "2026-10-11",
-    tipo: "Calle",
-    deporte: "Running",
-    distancias: [
-      { valor: 42, etiqueta: "42K" },
-      { valor: 21, etiqueta: "21K" },
-    ],
-    ubicacion: "Buenos Aires",
-    provincia: "Buenos Aires",
-    descripcion: "La maraton mas importante de Argentina con recorrido por toda la ciudad.",
-    url: "https://www.maratondebuenosaires.com",
-  },
-  {
-    id: "2",
-    nombre: "Cruce de los Andes",
-    fecha: "2026-12-05",
-    tipo: "Trail",
-    deporte: "Running",
-    distancias: [
-      { valor: 100, etiqueta: "100K" },
-      { valor: 50, etiqueta: "50K" },
-      { valor: 25, etiqueta: "25K" },
-    ],
-    ubicacion: "San Martin de los Andes",
-    provincia: "Neuquen",
-    descripcion: "Ultra trail que cruza la Cordillera de los Andes entre Argentina y Chile.",
-    url: "",
-  },
-  {
-    id: "3",
-    nombre: "Duatlon de Pinamar",
-    fecha: "2026-04-18",
-    tipo: "Duatlon",
-    deporte: "Duatlon",
-    distancias: [
-      { valor: 5, etiqueta: "5K Run" },
-      { valor: 20, etiqueta: "20K Bike" },
-      { valor: 2.5, etiqueta: "2.5K Run" },
-    ],
-    ubicacion: "Pinamar",
-    provincia: "Buenos Aires",
-    descripcion: "Duatlon sprint en la costa atlantica.",
-    url: "",
-  },
-  {
-    id: "4",
-    nombre: "Aguas Abiertas Rosario",
-    fecha: "2026-05-22",
-    tipo: "Natacion",
-    deporte: "Natacion",
-    distancias: [
-      { valor: 3, etiqueta: "3K" },
-      { valor: 1.5, etiqueta: "1.5K" },
-    ],
-    ubicacion: "Rosario",
-    provincia: "Santa Fe",
-    descripcion: "Competencia de aguas abiertas en el rio Parana.",
-    url: "",
-  },
-  {
-    id: "5",
-    nombre: "Gran Fondo Bariloche",
-    fecha: "2026-11-14",
-    tipo: "Ciclismo",
-    deporte: "Ciclismo",
-    distancias: [
-      { valor: 120, etiqueta: "120K" },
-      { valor: 60, etiqueta: "60K" },
-    ],
-    ubicacion: "San Carlos de Bariloche",
-    provincia: "Rio Negro",
-    descripcion: "Carrera de ciclismo de ruta con paisajes patagonicos increibles.",
-    url: "https://www.granfondobariloche.com",
-  },
-];
-
 /* ─── Helpers ─── */
-
-function uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-}
 
 function formatDate(iso: string) {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
 
+/** Map a backend RaceCalendarItem to the display shape used in cards */
+function mapToDisplay(item: RaceCalendarItem) {
+  return {
+    id: item.id,
+    nombre: item.name,
+    fecha: item.eventDate.slice(0, 10), // ensure YYYY-MM-DD
+    tipo: RACE_TYPE_TO_TIPO[item.raceType] ?? ("Calle" as TipoCarrera),
+    deporte: SPORT_TO_DEPORTE[item.sportCategory] ?? ("Running" as Deporte),
+    distancias: item.distances.map((d) => ({
+      valor: d.distance,
+      etiqueta: d.label,
+    })),
+    ubicacion: item.location,
+    provincia: item.province ?? "",
+    descripcion: item.description ?? "",
+    url: item.externalUrl ?? "",
+  };
+}
+
+type DisplayCarrera = ReturnType<typeof mapToDisplay>;
+
 /* ─── Empty form state ─── */
 
-function emptyForm(): Omit<Carrera, "id"> {
+function emptyForm() {
   return {
     nombre: "",
     fecha: "",
-    tipo: "Calle",
-    deporte: "Running",
-    distancias: [],
+    tipo: "Calle" as TipoCarrera,
+    deporte: "Running" as Deporte,
+    distancias: [] as Distancia[],
     ubicacion: "",
     provincia: "",
     descripcion: "",
@@ -172,17 +123,21 @@ function emptyForm(): Omit<Carrera, "id"> {
 /* ═══════════════════════════════════════ Page ═══════════════════════════════════════ */
 
 export default function CalendarioPage() {
-  /* ─── State: races ─── */
-  const [carreras, setCarreras] = useState<Carrera[]>(INITIAL_RACES);
+  /* ─── State: races from backend ─── */
+  const [carreras, setCarreras] = useState<DisplayCarrera[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   /* ─── State: modal ─── */
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm());
   const [distInput, setDistInput] = useState({ valor: "", etiqueta: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   /* ─── State: filters ─── */
   const [sportFilter, setSportFilter] = useState<Deporte | "Todas">("Todas");
-  const [typeFilter, setTypeFilter] = useState<TipoCarrera | "">("" );
+  const [typeFilter, setTypeFilter] = useState<TipoCarrera | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -190,7 +145,25 @@ export default function CalendarioPage() {
   /* ─── State: expanded card ─── */
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  /* ─── Filtered list ─── */
+  /* ─── Fetch races from backend ─── */
+  const fetchRaces = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getCalendar();
+      setCarreras(data.map(mapToDisplay));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al cargar las carreras");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchRaces();
+  }, [fetchRaces]);
+
+  /* ─── Client-side filtered list ─── */
   const filtered = useMemo(() => {
     let result = [...carreras];
 
@@ -234,21 +207,50 @@ export default function CalendarioPage() {
     }));
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.nombre.trim() || !form.fecha || !form.ubicacion.trim()) return;
 
-    const nueva: Carrera = { ...form, id: uid() };
-    setCarreras((prev) => [...prev, nueva]);
-    setForm(emptyForm());
-    setDistInput({ valor: "", etiqueta: "" });
-    setShowModal(false);
+    setSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const payload: CreateCalendarRace = {
+        name: form.nombre.trim(),
+        eventDate: form.fecha,
+        raceType: TIPO_TO_RACE_TYPE[form.tipo],
+        sportCategory: DEPORTE_TO_SPORT[form.deporte],
+        distances: form.distancias.map((d) => ({
+          distance: d.valor,
+          unit: "km",
+          label: d.etiqueta,
+        })),
+        location: form.ubicacion.trim(),
+        province: form.provincia.trim() || undefined,
+        description: form.descripcion.trim() || undefined,
+        externalUrl: form.url.trim() || undefined,
+      };
+
+      await api.createCalendarRace(payload);
+
+      // Refresh list from backend
+      await fetchRaces();
+
+      setForm(emptyForm());
+      setDistInput({ valor: "", etiqueta: "" });
+      setShowModal(false);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : "Error al guardar la carrera");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function handleCloseModal() {
     setShowModal(false);
     setForm(emptyForm());
     setDistInput({ valor: "", etiqueta: "" });
+    setSubmitError(null);
   }
 
   /* ═══════════════════════════════════════ JSX ═══════════════════════════════════════ */
@@ -348,96 +350,121 @@ export default function CalendarioPage() {
         </div>
       </div>
 
+      {/* ─── Loading state ─── */}
+      {loading && (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <span className="ml-3 text-muted-foreground">Cargando carreras...</span>
+        </div>
+      )}
+
+      {/* ─── Error state ─── */}
+      {!loading && error && (
+        <div className="rounded-xl border border-danger/30 bg-danger/5 p-6 text-center">
+          <p className="text-danger font-medium">{error}</p>
+          <button
+            onClick={fetchRaces}
+            className="mt-3 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {/* ─── Race cards grid ─── */}
-      {filtered.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card p-6">
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <Calendar className="mb-3 h-12 w-12 text-muted-foreground/40" />
-            <p className="text-muted-foreground">
-              No hay carreras que coincidan con los filtros.
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Proba cambiando los filtros o agrega una nueva carrera.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((carrera) => {
-            const isExpanded = expandedId === carrera.id;
-            return (
-              <div
-                key={carrera.id}
-                className="rounded-xl border border-border bg-card p-5 transition-shadow hover:shadow-md"
-              >
-                {/* Card header */}
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isExpanded ? null : carrera.id)}
-                  className="flex w-full items-start justify-between text-left"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold leading-tight">{carrera.nombre}</h3>
-                    <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
-                      <Calendar className="h-3.5 w-3.5" />
-                      {formatDate(carrera.fecha)}
-                    </p>
-                  </div>
-                  {isExpanded ? (
-                    <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  ) : (
-                    <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  )}
-                </button>
-
-                {/* Badges */}
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_COLORS[carrera.tipo]}`}>
-                    {carrera.tipo}
-                  </span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${SPORT_COLORS[carrera.deporte]}`}>
-                    {carrera.deporte}
-                  </span>
-                  {carrera.distancias.map((d, i) => (
-                    <span
-                      key={i}
-                      className="rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {d.etiqueta}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Location */}
-                <p className="mt-3 flex items-center gap-1 text-sm text-muted-foreground">
-                  <MapPin className="h-3.5 w-3.5" />
-                  {carrera.ubicacion}
-                  {carrera.provincia ? `, ${carrera.provincia}` : ""}
+      {!loading && !error && (
+        <>
+          {filtered.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-6">
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Calendar className="mb-3 h-12 w-12 text-muted-foreground/40" />
+                <p className="text-muted-foreground">
+                  No hay carreras que coincidan con los filtros.
                 </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Proba cambiando los filtros o agrega una nueva carrera.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((carrera) => {
+                const isExpanded = expandedId === carrera.id;
+                return (
+                  <div
+                    key={carrera.id}
+                    className="rounded-xl border border-border bg-card p-5 transition-shadow hover:shadow-md"
+                  >
+                    {/* Card header */}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : carrera.id)}
+                      className="flex w-full items-start justify-between text-left"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold leading-tight">{carrera.nombre}</h3>
+                        <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+                          <Calendar className="h-3.5 w-3.5" />
+                          {formatDate(carrera.fecha)}
+                        </p>
+                      </div>
+                      {isExpanded ? (
+                        <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
 
-                {/* Expanded details */}
-                {isExpanded && (
-                  <div className="mt-4 space-y-3 border-t border-border pt-4">
-                    {carrera.descripcion && (
-                      <p className="text-sm text-muted-foreground">{carrera.descripcion}</p>
-                    )}
-                    {carrera.url && (
-                      <a
-                        href={carrera.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Sitio web
-                      </a>
+                    {/* Badges */}
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_COLORS[carrera.tipo]}`}>
+                        {carrera.tipo}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${SPORT_COLORS[carrera.deporte]}`}>
+                        {carrera.deporte}
+                      </span>
+                      {carrera.distancias.map((d, i) => (
+                        <span
+                          key={i}
+                          className="rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+                        >
+                          {d.etiqueta}
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Location */}
+                    <p className="mt-3 flex items-center gap-1 text-sm text-muted-foreground">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {carrera.ubicacion}
+                      {carrera.provincia ? `, ${carrera.provincia}` : ""}
+                    </p>
+
+                    {/* Expanded details */}
+                    {isExpanded && (
+                      <div className="mt-4 space-y-3 border-t border-border pt-4">
+                        {carrera.descripcion && (
+                          <p className="text-sm text-muted-foreground">{carrera.descripcion}</p>
+                        )}
+                        {carrera.url && (
+                          <a
+                            href={carrera.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Sitio web
+                          </a>
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {/* ═══════════════════════ Modal: Agregar carrera ═══════════════════════ */}
@@ -454,6 +481,13 @@ export default function CalendarioPage() {
                 <X className="h-5 w-5 text-muted-foreground" />
               </button>
             </div>
+
+            {/* Submit error */}
+            {submitError && (
+              <div className="mb-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+                {submitError}
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Nombre */}
@@ -628,15 +662,18 @@ export default function CalendarioPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted"
+                  disabled={submitting}
+                  className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
+                  disabled={submitting}
+                  className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-50"
                 >
-                  Guardar carrera
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {submitting ? "Guardando..." : "Guardar carrera"}
                 </button>
               </div>
             </form>

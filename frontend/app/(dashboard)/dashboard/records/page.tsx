@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Trophy,
   TrendingUp,
@@ -12,7 +12,10 @@ import {
   Gauge,
   Medal,
   Filter,
+  Loader2,
 } from "lucide-react";
+import { api } from "../../../../lib/api";
+import type { PersonalRecord, StatsSummary, RaceHistoryItem } from "../../../../lib/api";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -20,121 +23,27 @@ import {
 
 interface RaceRecord {
   id: string;
-  distance: number;       // km
+  distance: number;
   distanceLabel: string;
-  time: string;           // "HH:MM:SS"
+  time: string;
   timeSeconds: number;
-  pace: string;           // "M:SS /km"
+  pace: string;
+  paceSeconds: number;
   raceName: string;
-  date: string;           // "YYYY-MM-DD"
-  sport: "Running" | "Ciclismo" | "Natacion";
+  date: string;
+  sport: string;
 }
-
-/* ------------------------------------------------------------------ */
-/*  Sample data                                                        */
-/* ------------------------------------------------------------------ */
-
-const SAMPLE_RECORDS: RaceRecord[] = [
-  {
-    id: "1",
-    distance: 5,
-    distanceLabel: "5K",
-    time: "0:22:34",
-    timeSeconds: 22 * 60 + 34,
-    pace: "4:31 /km",
-    raceName: "San Silvestre Buenos Aires",
-    date: "2025-12-31",
-    sport: "Running",
-  },
-  {
-    id: "2",
-    distance: 5,
-    distanceLabel: "5K",
-    time: "0:24:10",
-    timeSeconds: 24 * 60 + 10,
-    pace: "4:50 /km",
-    raceName: "Carrera UNICEF 5K",
-    date: "2025-06-15",
-    sport: "Running",
-  },
-  {
-    id: "3",
-    distance: 5,
-    distanceLabel: "5K",
-    time: "0:25:45",
-    timeSeconds: 25 * 60 + 45,
-    pace: "5:09 /km",
-    raceName: "Maraton de la Ciudad - 5K",
-    date: "2024-10-20",
-    sport: "Running",
-  },
-  {
-    id: "4",
-    distance: 10,
-    distanceLabel: "10K",
-    time: "0:48:12",
-    timeSeconds: 48 * 60 + 12,
-    pace: "4:49 /km",
-    raceName: "10K Adidas Buenos Aires",
-    date: "2025-09-21",
-    sport: "Running",
-  },
-  {
-    id: "5",
-    distance: 10,
-    distanceLabel: "10K",
-    time: "0:51:30",
-    timeSeconds: 51 * 60 + 30,
-    pace: "5:09 /km",
-    raceName: "10K Nike Run",
-    date: "2025-03-08",
-    sport: "Running",
-  },
-  {
-    id: "6",
-    distance: 10,
-    distanceLabel: "10K",
-    time: "0:54:05",
-    timeSeconds: 54 * 60 + 5,
-    pace: "5:24 /km",
-    raceName: "Corrida del Veterano",
-    date: "2024-11-11",
-    sport: "Running",
-  },
-  {
-    id: "7",
-    distance: 21.1,
-    distanceLabel: "21K",
-    time: "1:48:30",
-    timeSeconds: 1 * 3600 + 48 * 60 + 30,
-    pace: "5:09 /km",
-    raceName: "Media Maraton de Buenos Aires",
-    date: "2025-08-17",
-    sport: "Running",
-  },
-  {
-    id: "8",
-    distance: 21.1,
-    distanceLabel: "21K",
-    time: "1:55:12",
-    timeSeconds: 1 * 3600 + 55 * 60 + 12,
-    pace: "5:28 /km",
-    raceName: "Media Maraton Rosario",
-    date: "2025-04-06",
-    sport: "Running",
-  },
-];
 
 /* ------------------------------------------------------------------ */
 /*  Standard distances for PR cards                                    */
 /* ------------------------------------------------------------------ */
 
 const PR_DISTANCES = [
-  { label: "5K", distance: 5, sport: "Running" as const },
-  { label: "10K", distance: 10, sport: "Running" as const },
-  { label: "15K", distance: 15, sport: "Running" as const },
-  { label: "21K", distance: 21.1, sport: "Running" as const, subtitle: "Media Maraton" },
-  { label: "42K", distance: 42.195, sport: "Running" as const, subtitle: "Maraton" },
+  { label: "5K", distance: 5, subtitle: undefined as string | undefined },
+  { label: "10K", distance: 10, subtitle: undefined as string | undefined },
+  { label: "15K", distance: 15, subtitle: undefined as string | undefined },
+  { label: "21K", distance: 21.1, subtitle: "Media Maraton" },
+  { label: "42K", distance: 42.195, subtitle: "Maraton" },
 ];
 
 const SPORT_TABS = ["Todos", "Running", "Ciclismo", "Natacion"] as const;
@@ -143,16 +52,60 @@ const SPORT_TABS = ["Todos", "Running", "Ciclismo", "Natacion"] as const;
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
+function formatTime(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatPace(paceSeconds: number): string {
+  const m = Math.floor(paceSeconds / 60);
+  const s = Math.round(paceSeconds % 60);
+  return `${m}:${String(s).padStart(2, '0')} /km`;
+}
+
+function distanceLabel(distance: number): string {
+  const match = PR_DISTANCES.find((d) => d.distance === distance);
+  if (match) return match.label;
+  return `${distance}K`;
+}
+
+function mapPersonalRecordToRaceRecord(pr: PersonalRecord, index: number): RaceRecord {
+  return {
+    id: `pr-${pr.distance}-${index}`,
+    distance: pr.distance,
+    distanceLabel: distanceLabel(pr.distance),
+    time: formatTime(pr.bestTimeSeconds),
+    timeSeconds: pr.bestTimeSeconds,
+    pace: formatPace(pr.bestPaceSeconds),
+    paceSeconds: pr.bestPaceSeconds,
+    raceName: pr.raceName,
+    date: pr.raceDate,
+    sport: pr.sport,
+  };
+}
+
+function mapHistoryToRaceRecord(item: RaceHistoryItem): RaceRecord {
+  return {
+    id: item.id,
+    distance: item.distance,
+    distanceLabel: distanceLabel(item.distance),
+    time: formatTime(item.timeSeconds),
+    timeSeconds: item.timeSeconds,
+    pace: item.paceSeconds ? formatPace(item.paceSeconds) : "--",
+    paceSeconds: item.paceSeconds ?? 0,
+    raceName: item.raceName,
+    date: item.raceDate,
+    sport: item.sport,
+  };
+}
+
 function getBestForDistance(records: RaceRecord[], distance: number): RaceRecord | null {
   const matching = records.filter((r) => r.distance === distance);
   if (matching.length === 0) return null;
   return matching.reduce((best, r) => (r.timeSeconds < best.timeSeconds ? r : best));
-}
-
-function getAllForDistance(records: RaceRecord[], distance: number): RaceRecord[] {
-  return records
-    .filter((r) => r.distance === distance)
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 }
 
 function getUniqueDistanceBests(records: RaceRecord[]): RaceRecord[] {
@@ -171,54 +124,81 @@ function formatDate(dateStr: string): string {
   return d.toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-function totalDistance(records: RaceRecord[]): number {
-  return records.reduce((sum, r) => sum + r.distance, 0);
-}
-
-function averagePace(records: RaceRecord[]): string {
-  if (records.length === 0) return "--";
-  const totalSec = records.reduce((s, r) => s + r.timeSeconds, 0);
-  const totalDist = totalDistance(records);
-  if (totalDist === 0) return "--";
-  const paceSeconds = totalSec / totalDist;
-  const min = Math.floor(paceSeconds / 60);
-  const sec = Math.round(paceSeconds % 60);
-  return `${min}:${sec.toString().padStart(2, "0")} /km`;
-}
-
-function mostRacedDistance(records: RaceRecord[]): string {
-  if (records.length === 0) return "--";
-  const counts = new Map<string, number>();
-  for (const r of records) {
-    counts.set(r.distanceLabel, (counts.get(r.distanceLabel) ?? 0) + 1);
-  }
-  let best = "";
-  let max = 0;
-  for (const [label, count] of counts) {
-    if (count > max) {
-      max = count;
-      best = label;
-    }
-  }
-  return best;
-}
-
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
 export default function RecordsPage() {
-  const [records] = useState<RaceRecord[]>(SAMPLE_RECORDS);
+  const [records, setRecords] = useState<RaceRecord[]>([]);
+  const [stats, setStats] = useState<StatsSummary | null>(null);
+  const [progressionData, setProgressionData] = useState<Map<number, RaceRecord[]>>(new Map());
   const [activeSport, setActiveSport] = useState<string>("Todos");
+  const [loading, setLoading] = useState(true);
 
-  const filtered =
-    activeSport === "Todos"
-      ? records
-      : records.filter((r) => r.sport === activeSport);
+  // Fetch records and stats on mount and when sport filter changes
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const sportFilter = activeSport === "Todos" ? undefined : activeSport;
+
+      const [recordsData, summaryData] = await Promise.all([
+        api.getRecords(sportFilter),
+        api.getStatsSummary(),
+      ]);
+
+      const mappedRecords = recordsData.map((pr, i) => mapPersonalRecordToRaceRecord(pr, i));
+      setRecords(mappedRecords);
+      setStats(summaryData);
+
+      // Fetch progression data for distances that have records
+      const uniqueDistances = [...new Set(recordsData.map((r) => r.distance))];
+      const progressionMap = new Map<number, RaceRecord[]>();
+
+      const progressionResults = await Promise.all(
+        uniqueDistances.map(async (distance) => {
+          try {
+            const history = await api.getProgression(distance, sportFilter);
+            return { distance, history };
+          } catch {
+            return { distance, history: [] as RaceHistoryItem[] };
+          }
+        })
+      );
+
+      for (const { distance, history } of progressionResults) {
+        if (history.length >= 2) {
+          const sorted = history
+            .map(mapHistoryToRaceRecord)
+            .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+          progressionMap.set(distance, sorted);
+        }
+      }
+
+      setProgressionData(progressionMap);
+    } catch (err) {
+      console.error("Error fetching records:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeSport]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const filtered = records;
 
   const distancesWithProgression = PR_DISTANCES.filter(
-    (d) => getAllForDistance(filtered, d.distance).length >= 2,
+    (d) => (progressionData.get(d.distance)?.length ?? 0) >= 2,
   );
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -255,23 +235,23 @@ export default function RecordsPage() {
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-5 text-center">
           <Activity className="mx-auto mb-2 h-5 w-5 text-primary" />
-          <p className="text-3xl font-bold">{filtered.length}</p>
+          <p className="text-3xl font-bold">{stats?.totalRaces ?? 0}</p>
           <p className="text-sm text-muted-foreground">Carreras totales</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-5 text-center">
           <Route className="mx-auto mb-2 h-5 w-5 text-accent" />
-          <p className="text-3xl font-bold">{totalDistance(filtered).toFixed(1)} km</p>
+          <p className="text-3xl font-bold">{(stats?.totalDistance ?? 0).toFixed(1)} km</p>
           <p className="text-sm text-muted-foreground">Distancia total</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-5 text-center">
           <Gauge className="mx-auto mb-2 h-5 w-5 text-success" />
-          <p className="text-3xl font-bold">{averagePace(filtered)}</p>
-          <p className="text-sm text-muted-foreground">Ritmo promedio</p>
+          <p className="text-3xl font-bold">{stats?.kmThisMonth ?? 0} km</p>
+          <p className="text-sm text-muted-foreground">Km este mes</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-5 text-center">
           <Medal className="mx-auto mb-2 h-5 w-5 text-warning" />
-          <p className="text-3xl font-bold">{mostRacedDistance(filtered)}</p>
-          <p className="text-sm text-muted-foreground">Distancia mas corrida</p>
+          <p className="text-3xl font-bold">{filtered.length}</p>
+          <p className="text-sm text-muted-foreground">Records registrados</p>
         </div>
       </div>
 
@@ -365,7 +345,7 @@ export default function RecordsPage() {
         ) : (
           <div className="space-y-8">
             {distancesWithProgression.map((d) => {
-              const all = getAllForDistance(filtered, d.distance);
+              const all = progressionData.get(d.distance) ?? [];
               const maxTime = Math.max(...all.map((r) => r.timeSeconds));
               const minTime = Math.min(...all.map((r) => r.timeSeconds));
               const best = all.reduce((b, r) =>

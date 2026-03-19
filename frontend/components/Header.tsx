@@ -5,6 +5,7 @@ import UserMenu from "./ui/UserMenu";
 
 interface HeaderProps {
   onMenuToggle: () => void;
+  user: { firstName: string; lastName: string; email: string } | null;
 }
 
 /**
@@ -15,7 +16,7 @@ interface HeaderProps {
  * - Titulo de la seccion (opcional, se puede expandir)
  * - UserMenu (dropdown del usuario a la derecha)
  */
-export default function Header({ onMenuToggle }: HeaderProps) {
+export default function Header({ onMenuToggle, user }: HeaderProps) {
   return (
     <header className="flex h-16 items-center justify-between border-b border-border bg-card px-4 lg:px-6">
       {/* Izquierda: hamburguesa + titulo */}
@@ -31,7 +32,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
 
       {/* Derecha: User Menu */}
       <div className="flex items-center gap-4">
-        <UserMenu />
+        <UserMenu user={user} />
       </div>
     </header>
   );
